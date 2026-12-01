@@ -1,17 +1,21 @@
-# OSS Index dependency vulnerability audit (oysteR / Sonatype).
+# OSS Index dependency vulnerability audit (Sonatype Guide).
 #
-# `oysteR::audit_description()` resolves the installed DESCRIPTION and audits
-# pslr's hard dependencies against the Sonatype OSS Index. It is a network test
-# that requires OSS Index credentials (OSSINDEX_USER / OSSINDEX_TOKEN): the API
+# `guide_audit_description()` (helper-guide.R) resolves the installed
+# DESCRIPTION and audits pslr's hard dependencies against Sonatype Guide's OSS
+# Index compatibility endpoint. Until SEOR-xrxmvpnd this file called
+# oysteR::audit_description(), whose CRAN release (0.1.4) is fixed to the OSS
+# Index endpoint Sonatype shuts down on 2026-12-31; the helper builds the same
+# set of components. It is a network test that requires the credentials
+# OSSINDEX_USER / OSSINDEX_TOKEN (a Guide personal access token): the API
 # rejects unauthenticated requests with HTTP 401.
 #
 # Scope: hard dependencies only -- `Depends` + `Imports`, never `Suggests`.
 #
-# `oysteR::expect_secure()` audits `Depends` + `Imports` + `Suggests`, and
-# `Suggests` drags in the recursive dependency trees of the dev tooling --
-# including oysteR's own, which reaches `curl` through httr. So the gate was
-# failing on a vulnerability in the auditor rather than in anything a user of
-# pslr installs.
+# The audit once ran through `oysteR::expect_secure()`, which audits `Depends`
+# + `Imports` + `Suggests`, and `Suggests` drags in the recursive dependency
+# trees of the dev tooling -- including oysteR's own, which reaches `curl`
+# through httr. So the gate was failing on a vulnerability in the auditor
+# rather than in anything a user of pslr installs.
 #
 # Measured 2026-09-10, same machine and credentials:
 #
@@ -26,9 +30,8 @@
 # pass. PSLR-xqedxjeb carries the full measurement.
 #
 # A package's security posture is what it makes users install, so the audit
-# calls `audit_description()` directly with the narrower `fields`.
-# `expect_secure()` sets a CRAN mirror internally and `audit_description()`
-# does not, hence the explicit `repos` option.
+# passes the narrower `fields`, and names the CRAN mirror whose metadata
+# expands the closure (`repos`).
 #
 # The contract is "every reported advisory has a current, explicit
 # disposition": the allow-list and the rules that keep it honest are in
@@ -280,22 +283,28 @@ test_that("hard dependencies report only allow-listed OSS Index advisories", {
   no_credentials <- Sys.getenv("OSSINDEX_USER") == "" ||
     Sys.getenv("OSSINDEX_TOKEN") == ""
 
+  client <- c("curl", "jsonlite")
+
   if (required) {
-    if (!requireNamespace("oysteR", quietly = TRUE)) {
+    missing <- client[!vapply(client, requireNamespace, NA, quietly = TRUE)]
+    if (length(missing) > 0) {
       stop(
-        "OSSINDEX_AUDIT_REQUIRED is set but {oysteR} is not installed, so ",
-        "this job cannot audit anything. Install it or unset the flag; do ",
-        "not let the job report success."
+        "OSSINDEX_AUDIT_REQUIRED is set but the audit client's packages ",
+        "are not installed (",
+        toString(missing),
+        "), so this job cannot ",
+        "audit anything. Install them or unset the flag; do not let the job ",
+        "report success."
       )
     }
     if (no_credentials) {
       stop(
         "OSSINDEX_AUDIT_REQUIRED is set but OSSINDEX_USER / OSSINDEX_TOKEN ",
-        "are absent, so OSS Index would reject every request with HTTP 401 ",
-        "and this job would report success having audited nothing. Add both ",
-        "as masked CI/CD variables (project Settings > CI/CD > Variables), ",
-        "OSSINDEX_USER as the literal 'x'; see TOKENS in the .gitlab-ci.yml ",
-        "header and PSLR-njeqwltb."
+        "are absent, so Sonatype Guide would reject every request with HTTP ",
+        "401 and this job would report success having audited nothing. Add ",
+        "both as masked CI/CD variables (project Settings > CI/CD > ",
+        "Variables), OSSINDEX_USER as the literal 'x'; see TOKENS in the ",
+        ".gitlab-ci.yml header and PSLR-njeqwltb."
       )
     }
     # Deliberately no skip_if_offline() on this path: a network the job cannot
@@ -303,7 +312,9 @@ test_that("hard dependencies report only allow-listed OSS Index advisories", {
     # the audit attempt the call and fail on the transport error.
   } else {
     skip_on_cran()
-    skip_if_not_installed("oysteR")
+    for (package in client) {
+      skip_if_not_installed(package)
+    }
     skip_if_offline()
     skip_if(
       no_credentials,
@@ -311,14 +322,10 @@ test_that("hard dependencies report only allow-listed OSS Index advisories", {
     )
   }
 
-  old_repos <- getOption("repos")
-  on.exit(options(repos = old_repos), add = TRUE)
-  options(repos = c(CRAN = "https://cran.rstudio.com"))
-
-  audit <- oysteR::audit_description(
+  audit <- guide_audit_description(
     dirname(system.file("DESCRIPTION", package = "pslr")),
     fields = c("Depends", "Imports"),
-    verbose = FALSE
+    repos = c(CRAN = "https://cran.rstudio.com")
   )
   found <- oss_index_reported(audit)
   findings <- oss_index_rule_findings(found, oss_index_allowlist)

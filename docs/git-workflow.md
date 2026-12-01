@@ -220,14 +220,15 @@ inherit it.
 - **The live OSS Index audit runs in every `NOT_CRAN=true` job, not only in
   `security-audit`.** `OSSINDEX_USER` and `OSSINDEX_TOKEN` are project
   variables, and every pipeline on `main` (the schedule, `RELEASE=1`) and on
-  a protected `v*` tag gets them in every job, protected or not. oysteR is in
-  `Suggests`, so with `NOT_CRAN=true` `test-security.R`'s audit test finds
-  the credentials and calls OSS Index in `t2-check-release`,
+  a protected `v*` tag gets them in every job, protected or not. The audit
+  client's packages (`curl`, `jsonlite`) are in `Suggests`, so with
+  `NOT_CRAN=true` `test-security.R`'s audit test finds the credentials and
+  calls OSS Index (Sonatype Guide's compatibility endpoint, through
+  `helper-guide.R`'s client since SEOR-xrxmvpnd) in `t2-check-release`,
   `t2-check-oldrel`, `t2-check-devel`, `t2-locale`, `t2-sanitizers`,
   `t3-manual`, `x-check-idn2` and `x-sanitizers-gcc`. The former CI set
-  `NOT_CRAN` in the two audit jobs only. An OSS Index outage, an HTTP 429, or
-  the shutdown of the legacy endpoint oysteR calls (2026-12-31) turns all of
-  them red, and on a `v*` tag that blocks `pages`. Scoping the credentials to
+  `NOT_CRAN` in the two audit jobs only. A Guide outage, an HTTP 429 or a
+  new advisory turns all of them red, and on a `v*` tag that blocks `pages`. Scoping the credentials to
   the audit job is a fleet follow-up (seor SEOR-yrsmlrvp).
 - **`test-profile-rebuild.R` runs in T2 only.** Its no-rebuild test skips
   unless the installed punycoder is the version the bundled index records,

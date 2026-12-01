@@ -34,8 +34,8 @@ LinkingTo:
     cpp11
 Suggests:
     curl,
+    jsonlite,
     knitr,
-    oysteR,
     rmarkdown,
     rosv,
     testthat (>= 3.0.0),
