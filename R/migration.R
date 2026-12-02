@@ -117,7 +117,7 @@ psl_migration_result <- function(
 # Human-readable detail for each way legacy data can fail to prove itself.
 psl_migration_faults <- c(
   marker_malformed = "its commit marker is unreadable or malformed",
-  bytes_missing = "the snapshot file it names is missing",
+  bytes_missing = psl_legacy_bytes_missing,
   checksum_unreadable = psl_checksum_unreadable,
   checksum_mismatch = "the snapshot file does not match its recorded checksum",
   invalid_list = "the snapshot file is not a valid Public Suffix List"
@@ -155,7 +155,7 @@ psl_migration_unprovable <- function(reason, path = NA_character_) {
 # Duplicate-rule warnings from the parser are the runtime's lenient policy, not
 # a migration fault, so they are muffled here.
 psl_migration_verify <- function(path, recorded) {
-  if (!file.exists(path)) {
+  if (!psl_legacy_dat_present(path)) {
     return("bytes_missing")
   }
   fault <- psl_checksum_fault(path, recorded)
@@ -250,9 +250,7 @@ psl_migrate_locked <- function(marker) {
   if (is.null(current)) {
     return(psl_migration_unprovable("marker_malformed", marker))
   }
-  # `basename()` keeps a hand-edited marker from naming a file outside the
-  # cache directory; v1 always recorded a bare file name here.
-  dat <- file.path(psl_cache_dir(), basename(current$dat_file))
+  dat <- psl_legacy_dat_path(current)
   fault <- psl_migration_verify(dat, current$meta$checksum)
   if (!is.na(fault)) {
     return(psl_migration_unprovable(fault, dat))

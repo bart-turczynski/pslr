@@ -228,6 +228,6 @@ test_that("psl_use('cache') reports a missing legacy source file", {
   dat_file <- seed_legacy_cache(dir)
   unlink(file.path(dir, dat_file))
 
-  expect_error(psl_use("cache"), "source file is missing")
+  expect_error(psl_use("cache"), psl_legacy_bytes_missing, fixed = TRUE)
   expect_error(psl_use("cache"), "psl_refresh\\(force = TRUE\\)")
 })
