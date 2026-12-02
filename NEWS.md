@@ -1,5 +1,7 @@
 # pslr (development version)
 
+* A v1 cache reads its snapshot file only from the cache directory, and one whose snapshot file is missing gets one diagnosis everywhere; `psl_status("cache")` reports it as `unknown` instead of `missing` (PSLR-ivmwmoex).
+
 # pslr 1.2.2
 
 * The bundled index is built under `punycoder` 1.3.0, and `Imports:` now requires `punycoder (>= 1.3.0)`, so loading pslr no longer rebuilds it (PSLR-fjkaqckg).

@@ -27,6 +27,14 @@ psl_cache_dir <- function() {
 # -- but migration, pruning, and the legacy activation fallback still read it.
 psl_cache_marker <- function() file.path(psl_cache_dir(), "current.rds")
 
+# The snapshot file a v1 marker names, always inside the cache directory: v1
+# recorded a bare file name, and `basename()` keeps a hand-edited `dat_file`
+# such as `../psl-x.dat` or `sub/psl-x.dat` from reaching outside it. The one
+# path rule activation, migration and status share (PSLR-ivmwmoex).
+psl_legacy_dat_path <- function(current) {
+  file.path(psl_cache_dir(), basename(current$dat_file))
+}
+
 # Source checksum with an algorithm prefix (PRD s7.4). SHA-256 is the sole
 # identity for newly recorded bytes -- `digest` is a hard dependency, so there
 # is no MD5-writing fallback and no way to mint a new MD5 identity. The prefix
@@ -549,13 +557,9 @@ psl_legacy_cache_snapshot <- function() {
       call. = FALSE
     )
   }
-  dat <- file.path(psl_cache_dir(), current$dat_file)
+  dat <- psl_legacy_dat_path(current)
   if (!file.exists(dat)) {
-    stop(
-      "PSL cache is corrupt: source file is missing. ",
-      "Run psl_refresh(force = TRUE).",
-      call. = FALSE
-    )
+    psl_cache_corrupt("error", psl_legacy_bytes_missing)
   }
   fault <- psl_checksum_fault(dat, current$meta$checksum)
   if (!identical(fault, "ok")) {

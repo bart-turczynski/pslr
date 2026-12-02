@@ -101,7 +101,7 @@ psl_status_integrity_message <- function(integrity) {
   )
 }
 
-psl_status_legacy_checksum_message <- function() {
+psl_status_legacy_message <- function(reason) {
   sprintf(
     paste0(
       "The legacy cache in %s cannot be trusted because %s. ",
@@ -109,7 +109,7 @@ psl_status_legacy_checksum_message <- function() {
       "files can then be removed by hand."
     ),
     psl_cache_dir(),
-    psl_checksum_unreadable
+    reason
   )
 }
 
@@ -251,7 +251,9 @@ psl_status_inspect_cache <- function() {
 # rewritten and no generation stream is created. With no selection and no
 # legacy marker, the requested cache selection simply does not exist.
 psl_status_inspect_legacy <- function() {
-  current <- psl_status_legacy_marker()
+  # `psl_cache_current()` defaults to treating a corrupt marker as no cache,
+  # which keeps this path free of both errors and writes.
+  current <- psl_cache_current()
   if (is.null(current)) {
     return(psl_status_snapshot_fields(
       "missing",
@@ -260,37 +262,42 @@ psl_status_inspect_legacy <- function() {
       message = psl_status_missing_message()
     ))
   }
-  # A recorded checksum pslr cannot verify names no bytes, so no source claim
-  # can rest on it: `unknown`, keeping the value as recorded, as a selected
-  # snapshot that fails its integrity check keeps its checksum (PSLR-izeypfus).
-  parsed <- psl_parse_checksum(current$meta$checksum)
-  if (is.null(parsed)) {
-    return(psl_status_snapshot_fields(
-      "cache",
-      current$meta$checksum,
-      state = "unknown",
-      message = psl_status_legacy_checksum_message()
-    ))
+  # A marker whose bytes are absent, or whose recorded checksum pslr cannot
+  # verify, names no bytes a source claim can rest on: `unknown`, as a selected
+  # snapshot that fails its integrity check. Missing bytes come first, whatever
+  # the checksum, as activation and migration diagnose them (PSLR-ivmwmoex);
+  # an unreadable checksum keeps its value as recorded (PSLR-izeypfus).
+  fault <- if (!file.exists(psl_legacy_dat_path(current))) {
+    psl_legacy_bytes_missing
+  } else if (is.null(psl_parse_checksum(current$meta$checksum))) {
+    psl_checksum_unreadable
   }
   # The marker may spell the checksum in mixed case; the row carries the
   # canonical form, so the column and the printed form agree (PSLR-nffupurr).
+  checksum <- psl_canonical_checksum(current$meta$checksum)
+  if (!is.null(fault)) {
+    return(psl_status_snapshot_fields(
+      "cache",
+      checksum,
+      state = "unknown",
+      message = psl_status_legacy_message(fault)
+    ))
+  }
   psl_status_snapshot_fields(
     "cache",
-    paste0(parsed$algorithm, ":", parsed$hex),
+    checksum,
     retrieved_at = psl_parse_list_date(current$meta$retrieved_at)
   )
 }
 
 # The v1 commit marker, when it exists and names a snapshot file that is still
-# there. `psl_cache_current()` defaults to treating a corrupt marker as no
-# cache, which keeps this path free of both errors and writes.
+# there.
 psl_status_legacy_marker <- function() {
   current <- psl_cache_current()
   if (is.null(current)) {
     return(NULL)
   }
-  dat <- file.path(psl_cache_dir(), basename(current$dat_file))
-  if (file.exists(dat)) current else NULL
+  if (file.exists(psl_legacy_dat_path(current))) current else NULL
 }
 
 # ---------------------------------------------------------------------------

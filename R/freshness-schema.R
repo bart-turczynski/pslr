@@ -94,6 +94,11 @@ psl_parse_checksum <- function(x) {
 # (PSLR-izeypfus). Nothing was compared, so it is never called a mismatch.
 psl_checksum_unreadable <- "its recorded checksum is not one pslr can verify"
 
+# What every surface says about a v1 marker whose snapshot file is absent,
+# whatever its recorded checksum: the missing bytes are diagnosed before the
+# checksum is read, and the marker is never hidden as no cache (PSLR-ivmwmoex).
+psl_legacy_bytes_missing <- "the snapshot file its marker names is missing"
+
 # The canonical `<algorithm>:<lowercase hex>` spelling of a checksum reference,
 # or `x` unchanged when psl_parse_checksum() cannot read it, so an unreadable
 # value still shows as recorded (PSLR-nffupurr).

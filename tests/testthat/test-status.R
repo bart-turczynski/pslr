@@ -428,6 +428,83 @@ test_that("a v1 marker checksum that is not UTF-8 is unreadable", {
   expect_match(lines, "checksum: +SHA256:<ff>$", all = FALSE)
 })
 
+# A v1 marker whose snapshot file is not in the cache directory gets one
+# diagnosis on every surface, whatever its checksum: activation refuses the
+# cache as corrupt, status is `unknown` rather than hiding the marker as no
+# cache, and migration is unprovable (PSLR-ivmwmoex). Migration runs last:
+# it is the one mutator, though an unprovable cache leaves it nothing to write.
+expect_legacy_bytes_missing <- function() {
+  err <- expect_error(psl_use("cache"), "cache is corrupt", fixed = TRUE)
+  expect_match(conditionMessage(err), psl_legacy_bytes_missing, fixed = TRUE)
+  expect_match(conditionMessage(err), "psl_refresh(force = TRUE)", fixed = TRUE)
+
+  status <- psl_status("cache", now = status_now)
+  expect_identical(status$state, "unknown")
+  expect_identical(status$source_kind, "cache")
+  expect_identical(status$request_url, NA_character_)
+  expect_match(status$message, psl_legacy_bytes_missing, fixed = TRUE)
+
+  migration <- psl_migrate_legacy_cache(quiet = TRUE)
+  expect_identical(migration$status, "unprovable")
+  expect_identical(migration$reason, "bytes_missing")
+  expect_match(migration$message, psl_legacy_bytes_missing, fixed = TRUE)
+  expect_identical(psl_read_selection()$status, "empty")
+}
+
+# Move a seeded v1 snapshot file to `to` (relative to the cache directory) and
+# point the marker's `dat_file` at it, as a hand edit would.
+relocate_legacy_dat <- function(cache, dat_file, to) {
+  target <- file.path(cache, to)
+  dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
+  file.rename(file.path(cache, dat_file), target)
+  marker <- readRDS(psl_cache_marker())
+  marker$dat_file <- to
+  saveRDS(marker, psl_cache_marker())
+}
+
+test_that("a v1 marker whose snapshot file is missing is one diagnosis", {
+  cache <- local_pslr_clean()
+  unlink(file.path(cache, seed_legacy_cache(cache)))
+  expect_legacy_bytes_missing()
+})
+
+test_that("missing bytes outrank an unreadable v1 marker checksum", {
+  # PSLR-ivmwmoex: status hid the marker as no cache, and migration and
+  # activation disagreed with it.
+  cache <- local_pslr_clean()
+  unlink(file.path(cache, seed_legacy_cache(cache, spell = \(x) "crc32:beef")))
+  expect_legacy_bytes_missing()
+  expect_identical(psl_status("cache", now = status_now)$checksum, "crc32:beef")
+})
+
+test_that("a v1 marker never reaches a snapshot file outside the cache", {
+  # PSLR-ivmwmoex: activation loaded `../psl-x.dat` as written, while status
+  # and migration looked for `psl-x.dat` in the cache directory.
+  outer <- local_pslr_clean()
+  cache <- file.path(outer, "cache")
+  dir.create(cache)
+  withr::local_options(pslr.cache_dir = cache)
+  dat_file <- seed_legacy_cache(cache)
+  relocate_legacy_dat(cache, dat_file, file.path("..", dat_file))
+  expect_true(file.exists(file.path(outer, dat_file)))
+  expect_legacy_bytes_missing()
+})
+
+test_that("a v1 marker reads its snapshot file by base name", {
+  cache <- local_pslr_clean()
+  dat_file <- seed_legacy_cache(cache)
+  relocate_legacy_dat(cache, dat_file, file.path("sub", dat_file))
+  expect_legacy_bytes_missing()
+
+  # The same marker resolves once the file sits where the rule looks.
+  cache_file <- file.path(cache, dat_file)
+  file.rename(file.path(cache, "sub", dat_file), cache_file)
+  expect_identical(psl_use("cache")$source, "cache")
+  status <- psl_status("cache", now = status_now)
+  expect_identical(status$state, "never_checked")
+  expect_identical(psl_migrate_legacy_cache(quiet = TRUE)$status, "migrated")
+})
+
 test_that("inspection writes nothing to the cache directory", {
   cache <- local_pslr_clean()
   seed_confirmed_cache(days = 9)
