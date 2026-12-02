@@ -30,9 +30,22 @@ psl_cache_marker <- function() file.path(psl_cache_dir(), "current.rds")
 # The snapshot file a v1 marker names, always inside the cache directory: v1
 # recorded a bare file name, and `basename()` keeps a hand-edited `dat_file`
 # such as `../psl-x.dat` or `sub/psl-x.dat` from reaching outside it. The one
-# path rule activation, migration and status share (PSLR-ivmwmoex).
+# path rule activation, migration and status share (PSLR-ivmwmoex). A base name
+# that names no file -- `""` from `/`, or `.` and `..` -- is `NA`: it would
+# resolve to the cache directory or its parent.
 psl_legacy_dat_path <- function(current) {
-  file.path(psl_cache_dir(), basename(current$dat_file))
+  name <- basename(current$dat_file)
+  if (name %in% c("", ".", "..")) {
+    return(NA_character_)
+  }
+  file.path(psl_cache_dir(), name)
+}
+
+# Is a v1 snapshot file there to read? Only a regular file counts: a folder
+# named by the marker is missing bytes, not something to hash or parse. The
+# one presence test activation, migration and status share (PSLR-ivmwmoex).
+psl_legacy_dat_present <- function(path) {
+  !is.na(path) && utils::file_test("-f", path)
 }
 
 # Source checksum with an algorithm prefix (PRD s7.4). SHA-256 is the sole
@@ -558,7 +571,7 @@ psl_legacy_cache_snapshot <- function() {
     )
   }
   dat <- psl_legacy_dat_path(current)
-  if (!file.exists(dat)) {
+  if (!psl_legacy_dat_present(dat)) {
     psl_cache_corrupt("error", psl_legacy_bytes_missing)
   }
   fault <- psl_checksum_fault(dat, current$meta$checksum)

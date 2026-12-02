@@ -267,7 +267,7 @@ psl_status_inspect_legacy <- function() {
   # snapshot that fails its integrity check. Missing bytes come first, whatever
   # the checksum, as activation and migration diagnose them (PSLR-ivmwmoex);
   # an unreadable checksum keeps its value as recorded (PSLR-izeypfus).
-  fault <- if (!file.exists(psl_legacy_dat_path(current))) {
+  fault <- if (!psl_legacy_dat_present(psl_legacy_dat_path(current))) {
     psl_legacy_bytes_missing
   } else if (is.null(psl_parse_checksum(current$meta$checksum))) {
     psl_checksum_unreadable
@@ -288,16 +288,6 @@ psl_status_inspect_legacy <- function() {
     checksum,
     retrieved_at = psl_parse_list_date(current$meta$retrieved_at)
   )
-}
-
-# The v1 commit marker, when it exists and names a snapshot file that is still
-# there.
-psl_status_legacy_marker <- function() {
-  current <- psl_cache_current()
-  if (is.null(current)) {
-    return(NULL)
-  }
-  if (file.exists(psl_legacy_dat_path(current))) current else NULL
 }
 
 # ---------------------------------------------------------------------------
@@ -399,19 +389,32 @@ psl_status_source_scan <- function(checksum) {
   unique(unname(urls[!is.na(urls)]))
 }
 
-# Does the v1 marker name exactly these bytes? v1 recorded no request URL, so
-# a marker match attributes the snapshot to the canonical endpoint -- the same
-# attribution migration makes, and safe for the same reason: there is no
-# `checked_at`, so the answer can only ever be `never_checked`. Both sides are
-# compared in canonical form, since the marker may spell its checksum in mixed
-# case (PSLR-nffupurr).
-psl_status_legacy_match <- function(checksum) {
-  current <- psl_status_legacy_marker()
-  !is.null(current) &&
+# The source a v1 marker naming exactly these bytes attributes them to, or NULL
+# when no marker names them. v1 recorded no request URL, so a marker match
+# attributes the snapshot to the canonical endpoint -- the same attribution
+# migration makes, and safe for the same reason: there is no `checked_at`, so
+# the answer can only ever be `never_checked`. A matching marker whose snapshot
+# file is gone is `unknown` with the reason `psl_status("cache")` gives, so the
+# active row and the cache row agree (PSLR-ivmwmoex). Both sides are compared
+# in canonical form, since the marker may spell its checksum in mixed case
+# (PSLR-nffupurr).
+psl_status_legacy_source <- function(checksum) {
+  current <- psl_cache_current()
+  matched <- !is.null(current) &&
     identical(
       psl_canonical_checksum(current$meta$checksum),
       psl_canonical_checksum(checksum)
     )
+  if (!matched) {
+    return(NULL)
+  }
+  if (!psl_legacy_dat_present(psl_legacy_dat_path(current))) {
+    return(psl_status_source_result(
+      state = "unknown",
+      message = psl_status_legacy_message(psl_legacy_bytes_missing)
+    ))
+  }
+  psl_status_read_source(psl_legacy_request_url)
 }
 
 # Associate cached bytes with a source, in normative order: the selection's
@@ -438,8 +441,9 @@ psl_status_cache_source <- function(checksum) {
   if (length(matches) == 1L) {
     return(psl_status_read_source(matches))
   }
-  if (psl_status_legacy_match(checksum)) {
-    return(psl_status_read_source(psl_legacy_request_url))
+  legacy <- psl_status_legacy_source(checksum)
+  if (!is.null(legacy)) {
+    return(legacy)
   }
   psl_status_source_result()
 }

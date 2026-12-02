@@ -155,7 +155,7 @@ psl_migration_unprovable <- function(reason, path = NA_character_) {
 # Duplicate-rule warnings from the parser are the runtime's lenient policy, not
 # a migration fault, so they are muffled here.
 psl_migration_verify <- function(path, recorded) {
-  if (!file.exists(path)) {
+  if (!psl_legacy_dat_present(path)) {
     return("bytes_missing")
   }
   fault <- psl_checksum_fault(path, recorded)

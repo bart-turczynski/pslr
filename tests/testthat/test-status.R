@@ -433,22 +433,33 @@ test_that("a v1 marker checksum that is not UTF-8 is unreadable", {
 # cache as corrupt, status is `unknown` rather than hiding the marker as no
 # cache, and migration is unprovable (PSLR-ivmwmoex). Migration runs last:
 # it is the one mutator, though an unprovable cache leaves it nothing to write.
-expect_legacy_bytes_missing <- function() {
-  err <- expect_error(psl_use("cache"), "cache is corrupt", fixed = TRUE)
-  expect_match(conditionMessage(err), psl_legacy_bytes_missing, fixed = TRUE)
-  expect_match(conditionMessage(err), "psl_refresh(force = TRUE)", fixed = TRUE)
+expect_legacy_bytes_missing <- function(info = NULL) {
+  err <- expect_error(psl_use("cache"), "cache is corrupt", info = info)
+  msg <- conditionMessage(err)
+  expect_match(msg, psl_legacy_bytes_missing, fixed = TRUE, info = info)
+  expect_match(msg, "psl_refresh(force = TRUE)", fixed = TRUE, info = info)
 
   status <- psl_status("cache", now = status_now)
-  expect_identical(status$state, "unknown")
-  expect_identical(status$source_kind, "cache")
-  expect_identical(status$request_url, NA_character_)
-  expect_match(status$message, psl_legacy_bytes_missing, fixed = TRUE)
+  expect_identical(status$state, "unknown", info = info)
+  expect_identical(status$source_kind, "cache", info = info)
+  expect_identical(status$request_url, NA_character_, info = info)
+  expect_match(
+    status$message,
+    psl_legacy_bytes_missing,
+    fixed = TRUE,
+    info = info
+  )
 
   migration <- psl_migrate_legacy_cache(quiet = TRUE)
-  expect_identical(migration$status, "unprovable")
-  expect_identical(migration$reason, "bytes_missing")
-  expect_match(migration$message, psl_legacy_bytes_missing, fixed = TRUE)
-  expect_identical(psl_read_selection()$status, "empty")
+  expect_identical(migration$status, "unprovable", info = info)
+  expect_identical(migration$reason, "bytes_missing", info = info)
+  expect_match(
+    migration$message,
+    psl_legacy_bytes_missing,
+    fixed = TRUE,
+    info = info
+  )
+  expect_identical(psl_read_selection()$status, "empty", info = info)
 }
 
 # Move a seeded v1 snapshot file to `to` (relative to the cache directory) and
@@ -503,6 +514,46 @@ test_that("a v1 marker reads its snapshot file by base name", {
   status <- psl_status("cache", now = status_now)
   expect_identical(status$state, "never_checked")
   expect_identical(psl_migrate_legacy_cache(quiet = TRUE)$status, "migrated")
+})
+
+test_that("a v1 marker naming a folder is missing bytes; refresh recovers", {
+  # PSLR-ivmwmoex review: these resolved to the cache folder, its parent or a
+  # subfolder, which status read as `never_checked` and activation, migration
+  # and `psl_refresh(force = TRUE)` failed to hash. The real file stays in the
+  # cache directory, so only the marker's name decides.
+  for (dat_file in c(".", "..", "/", "../", "sub/")) {
+    outer <- local_pslr_clean()
+    cache <- file.path(outer, "cache")
+    dir.create(file.path(cache, "sub"), recursive = TRUE)
+    withr::local_options(pslr.cache_dir = cache)
+    seed_legacy_cache(cache)
+    marker <- readRDS(psl_cache_marker())
+    marker$dat_file <- dat_file
+    saveRDS(marker, psl_cache_marker())
+
+    expect_legacy_bytes_missing(info = dat_file)
+
+    local_fake_transport()
+    psl_refresh(force = TRUE)
+    expect_identical(psl_use("cache")$source, "cache", info = dat_file)
+    # The refresh stamps the real clock, so status reads it too.
+    status <- psl_status("cache")
+    expect_identical(status$state, "confirmed_current", info = dat_file)
+  }
+})
+
+test_that("an active v1 snapshot whose file goes agrees with the cache row", {
+  # PSLR-ivmwmoex review: the active row read `untracked` while the cache row
+  # read `unknown`.
+  cache <- local_pslr_clean()
+  dat_file <- seed_legacy_cache(cache)
+  psl_use("cache")
+  unlink(file.path(cache, dat_file))
+  active <- psl_status("active", now = status_now)
+  cached <- psl_status("cache", now = status_now)
+  expect_identical(active$state, "unknown")
+  expect_identical(active$message, cached$message)
+  expect_match(active$message, psl_legacy_bytes_missing, fixed = TRUE)
 })
 
 test_that("inspection writes nothing to the cache directory", {
