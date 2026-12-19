@@ -202,12 +202,6 @@ inherit it.
 - **NOTEs from `R CMD check` don't fail the gate or any CI leg, as before:**
   `.fleet-ci.yml` sets no `allowed_notes`, because the former checks failed on
   ERRORs and WARNINGs only.
-- **`test-security.R`'s offline allow-list tests are out of T1.**
-  `exclude_tests` drops the whole file from the gate's check, so its two
-  offline tests (the allow-list is well formed, the validator rejects
-  non-decisions) run only in `security-audit` and the T2 check legs. The
-  former `check` job ran them on every push to `main`. Moving them to a file
-  of their own needs a `tests/` change, a follow-up.
 - **`NOT_CRAN=true` in T1 and the T2 check legs.** The former `check` job ran
   `R CMD check` with `NOT_CRAN` unset and the former `tools/verify.sh
   standard` ran `test_local()` with it set; now one check, with
@@ -270,8 +264,6 @@ inherit it.
   amd64-only container, which the arm64 runner runs under emulation. The
   native gcc leg, `x-sanitizers-gcc`, is the former `sanitizers` job; valgrind
   stays local.
-- **Comments in `tests/` still name the former jobs and tiers**
-  (`test-security.R`); a CI migration does not edit `tests/`.
 - **Pandoc** comes from the fleet image (`.fleet-ci/toolchain`, 3.10), which
   reproduces the committed `README.md`. `scripts/check-toolchain.R` checks a
   local pandoc against it, and `data-raw/update_psl.R` refuses to re-knit the
