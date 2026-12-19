@@ -207,23 +207,25 @@ inherit it.
   standard` ran `test_local()` with it set; now one check, with
   `NOT_CRAN=true`, does both, so `test-profile-rebuild.R`'s `skip_on_cran()`
   test runs in the T2 check legs (T1 excludes the file, below). The T2
-  check legs also run `test-osv.R` (OSV) and
-  `test-security.R` (OSS Index) against the network; T1 excludes both
-  (`.fleet-ci.yml`'s `exclude_tests`), and `osv-audit` and `security-audit`
-  run them.
-- **The live OSS Index audit runs in every `NOT_CRAN=true` job, not only in
-  `security-audit`.** `OSSINDEX_USER` and `OSSINDEX_TOKEN` are project
-  variables, and every pipeline on `main` (the schedule, `RELEASE=1`) and on
-  a protected `v*` tag gets them in every job, protected or not. The audit
-  client's packages (`curl`, `jsonlite`) are in `Suggests`, so with
-  `NOT_CRAN=true` `test-security.R`'s audit test finds the credentials and
-  calls OSS Index (Sonatype Guide's compatibility endpoint, through
-  `helper-guide.R`'s client since SEOR-xrxmvpnd) in `t2-check-release`,
+  check legs also run `test-osv.R` against OSV; T1 excludes it and
+  `test-security.R` (`.fleet-ci.yml`'s `exclude_tests`), and `osv-audit`
+  and `security-audit` run them.
+- **The live OSS Index audit runs only in `security-audit`; the OSV audit
+  runs in every suite-running job with `NOT_CRAN=true`.** `OSSINDEX_USER`
+  and `OSSINDEX_TOKEN` are project variables, but every R job the template
+  defines, and pslr's `x-*` jobs through `.fleet-r`'s `before_script`,
+  drops them unless `OSSINDEX_AUDIT_REQUIRED` is `true`, which
+  `security-audit` alone sets (fleet-ci `ae2c640`, the pinned template).
+  So `test-security.R`'s audit skips in `t2-check-release`,
   `t2-check-oldrel`, `t2-check-devel`, `t2-locale`, `t2-sanitizers`,
-  `t3-manual`, `x-check-idn2` and `x-sanitizers-gcc`. The former CI set
-  `NOT_CRAN` in the two audit jobs only. A Guide outage, an HTTP 429 or a
-  new advisory turns all of them red, and on a `v*` tag that blocks `pages`. Scoping the credentials to
-  the audit job is a fleet follow-up (seor SEOR-yrsmlrvp).
+  `t3-manual`, `x-check-idn2` and `x-sanitizers-gcc`, and calls OSS Index
+  (Sonatype Guide's compatibility endpoint, through `helper-guide.R`'s
+  client since SEOR-xrxmvpnd) only in `security-audit`.
+  `test-osv.R` needs no credentials and calls osv.dev in all of those legs,
+  so an osv.dev outage turns them red, and on a `v*` tag that blocks
+  `pages`; a Guide outage, an HTTP 429 or a new OSS Index advisory turns
+  only `security-audit` red. The former CI set `NOT_CRAN` in the two audit
+  jobs only.
 - **`test-profile-rebuild.R` runs in T2 only.** Its no-rebuild test skips
   unless the installed punycoder is the version the bundled index records,
   and the skip reason names both versions. The gate fails on any skip not in
