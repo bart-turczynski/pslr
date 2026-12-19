@@ -88,8 +88,9 @@ test_that("hard dependencies report only allow-listed OSS Index advisories", {
         "are absent, so Sonatype Guide would reject every request with HTTP ",
         "401 and this job would report success having audited nothing. Add ",
         "both as masked CI/CD variables (project Settings > CI/CD > ",
-        "Variables), OSSINDEX_USER as the literal 'x'; see TOKENS in the ",
-        ".gitlab-ci.yml header and PSLR-njeqwltb."
+        "Variables), OSSINDEX_USER as the literal 'x'; see ",
+        "docs/git-workflow.md, \"Project settings CI depends on\", and ",
+        "PSLR-njeqwltb."
       )
     }
     # Deliberately no skip_if_offline() on this path: a network the job cannot
