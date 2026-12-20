@@ -1,7 +1,7 @@
 # R package conventions
 
 How to write, test and document code in `pslr`. For the workflow around a
-change — hooks, the verify gate, the tracker snapshot — see
+change — hooks, the verify gate, the issue tracker — see
 [git-workflow.md](./git-workflow.md); for what the package must do, see
 [PRD.md](./PRD.md).
 

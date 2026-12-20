@@ -21,8 +21,12 @@ this rule at push.
 Scratch and planning notes live in `_scratch/`. Never commit `_scratch/` or
 `.fp/`.
 
-Git follows the house `agent-workflow` skill. fp status changes stay decoupled
-from git (the `fp` skill's `references/decoupling.md`).
+Git follows the house `agent-workflow` skill.
+
+Issues: [pslr GitLab Issues](https://gitlab.com/bart-turczynski/pslr/-/work_items);
+cross-repository work: seor's tracker. New issue: `confidential=true`; one
+status label, `status-todo` or `status-in-progress`. fp: read-only archive;
+moved issues carry their fp ID.
 
 `backup` is a local mirror, which fleet-ci's gate skips (a path URL), so neither
 the owner nor an agent passes `--no-verify` to push it. Every other remote is
@@ -40,7 +44,7 @@ Branch pushes, merge requests and pushes to `main` create no pipeline, so an emp
 For R style, tests, roxygen and new-function requirements, see
 docs/r-conventions.md.
 For the hooks, the tiers, the CI jobs, the gaps the fleet-ci migration accepted
-and the tracker snapshot, see docs/git-workflow.md.
+and the issue tracker, see docs/git-workflow.md.
 For the normative contract, see docs/PRD.md; the code map is
 docs/architecture.md and the rationale log is docs/decisions.md.
 

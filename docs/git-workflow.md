@@ -271,32 +271,6 @@ inherit it.
   local pandoc against it, and `data-raw/update_psl.R` refuses to re-knit the
   README under another.
 
-## The tracker is not in git unless it is snapshotted
+## Issue tracker
 
-`.fp/` is gitignored, so the issue tracker is a local database that no commit, no
-clone and no bundle has ever contained — while `NEWS.md`, the design documents
-under `docs/` and the test suite all cite `PSLR-*` ids as the reasoning behind
-what they assert. Regenerate the one copy that is in git with:
-
-```bash
-sh data-raw/snapshot-tracker.sh
-```
-
-It writes [tracker-snapshot.md](./tracker-snapshot.md), beside the documents
-whose citations it backs up. `docs/` is committed source here — pkgdown builds
-into `site/` because `_pkgdown.yml` sets `destination: site` — so unlike a
-package that publishes from `docs/`, the snapshot lands in a directory that
-actually reaches a commit.
-
-`fp` stays authoritative — nothing reads the snapshot back, `fp context <id>` is
-still the way to read an issue, and **every run overwrites the file wholesale**,
-so hand-edits to it are lost.
-
-**Refresh it before taking any copy you intend to keep** — a mirror push to the
-`backup` remote (`git remote -v` resolves it; it is a local path, so a fresh
-clone has no such remote and must add one), or a `git bundle create <path>
---all`. A bundle taken without refreshing carries a stale copy of the only
-tracker reasoning in git, and a snapshot that is never regenerated is worse than
-none, because it looks current. A push to `backup` needs no `--no-verify`: the
-gate skips a local mirror, so a mirror captures whatever state exists,
-including a red one.
+Since 2026-12-20 pslr's issues live in [GitLab Issues](https://gitlab.com/bart-turczynski/pslr/-/work_items), created confidential. fp is a read-only archive on the maintainer's machine: the open issues moved, each carrying its fp ID, and their fp copies were closed with a link to the GitLab issue. A `PSLR-*` id cited in the tree resolves to its GitLab issue when it was open at the move (search the id), else to the fp archive. The committed fp copy, `docs/tracker-snapshot.md`, and the script that wrote it were deleted on 2026-12-20; the last copy is in git history (`git show fc84705:docs/tracker-snapshot.md`). Git mirrors and bundles back up neither tracker.

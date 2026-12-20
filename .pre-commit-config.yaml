@@ -66,8 +66,7 @@ repos:
   # skips dotfiles unless given --check-hidden, so .bestpractices.json is
   # skipped either way; it is listed so the intent survives a flag change.
   # Excluded: man/ (roxygen output; fix the roxygen source), upstream PSL data
-  # in inst/extdata/, test fixtures, the tracker snapshot (recorded text,
-  # regenerated wholesale), .bestpractices.json (mirrors the live
+  # in inst/extdata/, test fixtures, .bestpractices.json (mirrors the live
   # bestpractices.dev entry) and .fleet-ci/ (fleet-ci's bin/vendor output).
   # docs/ is hand-written source here and is checked.
   - repo: https://github.com/codespell-project/codespell
@@ -77,7 +76,7 @@ repos:
         name: codespell (British spellings, en-GB_to_en-US; SEOR-xtmnpmae)
         args: [--builtin, en-GB_to_en-US]
         stages: [pre-commit, pre-push]
-        exclude: '^(\.fleet-ci/|man/|inst/extdata/|tests/testthat/fixtures/|docs/tracker-snapshot\.md$|\.bestpractices\.json$)'
+        exclude: '^(\.fleet-ci/|man/|inst/extdata/|tests/testthat/fixtures/|\.bestpractices\.json$)'
   - repo: local
     hooks:
       # Refuses the push when this clone's pre-push hook is not fleet-ci's,
