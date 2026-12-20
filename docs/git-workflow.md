@@ -202,34 +202,30 @@ inherit it.
 - **NOTEs from `R CMD check` don't fail the gate or any CI leg, as before:**
   `.fleet-ci.yml` sets no `allowed_notes`, because the former checks failed on
   ERRORs and WARNINGs only.
-- **`test-security.R`'s offline allow-list tests are out of T1.**
-  `exclude_tests` drops the whole file from the gate's check, so its two
-  offline tests (the allow-list is well formed, the validator rejects
-  non-decisions) run only in `security-audit` and the T2 check legs. The
-  former `check` job ran them on every push to `main`. Moving them to a file
-  of their own needs a `tests/` change, a follow-up.
 - **`NOT_CRAN=true` in T1 and the T2 check legs.** The former `check` job ran
   `R CMD check` with `NOT_CRAN` unset and the former `tools/verify.sh
   standard` ran `test_local()` with it set; now one check, with
   `NOT_CRAN=true`, does both, so `test-profile-rebuild.R`'s `skip_on_cran()`
   test runs in the T2 check legs (T1 excludes the file, below). The T2
-  check legs also run `test-osv.R` (OSV) and
-  `test-security.R` (OSS Index) against the network; T1 excludes both
-  (`.fleet-ci.yml`'s `exclude_tests`), and `osv-audit` and `security-audit`
-  run them.
-- **The live OSS Index audit runs in every `NOT_CRAN=true` job, not only in
-  `security-audit`.** `OSSINDEX_USER` and `OSSINDEX_TOKEN` are project
-  variables, and every pipeline on `main` (the schedule, `RELEASE=1`) and on
-  a protected `v*` tag gets them in every job, protected or not. The audit
-  client's packages (`curl`, `jsonlite`) are in `Suggests`, so with
-  `NOT_CRAN=true` `test-security.R`'s audit test finds the credentials and
-  calls OSS Index (Sonatype Guide's compatibility endpoint, through
-  `helper-guide.R`'s client since SEOR-xrxmvpnd) in `t2-check-release`,
+  check legs also run `test-osv.R` against OSV; T1 excludes it and
+  `test-security.R` (`.fleet-ci.yml`'s `exclude_tests`), and `osv-audit`
+  and `security-audit` run them.
+- **The live OSS Index audit runs only in `security-audit`; the OSV audit
+  runs in every suite-running job with `NOT_CRAN=true`.** `OSSINDEX_USER`
+  and `OSSINDEX_TOKEN` are project variables, but every R job the template
+  defines, and pslr's `x-*` jobs through `.fleet-r`'s `before_script`,
+  drops them unless `OSSINDEX_AUDIT_REQUIRED` is `true`, which
+  `security-audit` alone sets (fleet-ci `ae2c640`, the pinned template).
+  So `test-security.R`'s audit skips in `t2-check-release`,
   `t2-check-oldrel`, `t2-check-devel`, `t2-locale`, `t2-sanitizers`,
-  `t3-manual`, `x-check-idn2` and `x-sanitizers-gcc`. The former CI set
-  `NOT_CRAN` in the two audit jobs only. A Guide outage, an HTTP 429 or a
-  new advisory turns all of them red, and on a `v*` tag that blocks `pages`. Scoping the credentials to
-  the audit job is a fleet follow-up (seor SEOR-yrsmlrvp).
+  `t3-manual`, `x-check-idn2` and `x-sanitizers-gcc`, and calls OSS Index
+  (Sonatype Guide's compatibility endpoint, through `helper-guide.R`'s
+  client since SEOR-xrxmvpnd) only in `security-audit`.
+  `test-osv.R` needs no credentials and calls osv.dev in all of those legs,
+  so an osv.dev outage turns them red, and on a `v*` tag that blocks
+  `pages`; a Guide outage, an HTTP 429 or a new OSS Index advisory turns
+  only `security-audit` red. The former CI set `NOT_CRAN` in the two audit
+  jobs only.
 - **`test-profile-rebuild.R` runs in T2 only.** Its no-rebuild test skips
   unless the installed punycoder is the version the bundled index records,
   and the skip reason names both versions. The gate fails on any skip not in
@@ -270,8 +266,6 @@ inherit it.
   amd64-only container, which the arm64 runner runs under emulation. The
   native gcc leg, `x-sanitizers-gcc`, is the former `sanitizers` job; valgrind
   stays local.
-- **Comments in `tests/` still name the former jobs and tiers**
-  (`test-security.R`); a CI migration does not edit `tests/`.
 - **Pandoc** comes from the fleet image (`.fleet-ci/toolchain`, 3.10), which
   reproduces the committed `README.md`. `scripts/check-toolchain.R` checks a
   local pandoc against it, and `data-raw/update_psl.R` refuses to re-knit the
