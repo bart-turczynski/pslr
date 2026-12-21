@@ -47,8 +47,12 @@ read -r w h < <(sed -n 's/.*viewBox="0 0 \([0-9]*\) \([0-9]*\)".*/\1 \2/p' "$log
 paths=$(grep '^<path ' "$logo") || { echo "no <path> elements in $logo" >&2; exit 1; }
 # Copying the <path> lines alone is right only while they are the whole
 # drawing. Stop on anything that would be lost or misplaced without its
-# context: an indented path, a group or transform, defs, other shapes, text.
-if grep -Eq '^[[:space:]]+<path |<(g|defs|use|symbol|text|rect|circle|ellipse|line|polyline|polygon|image)[[:space:]>/]|transform=' "$logo"; then
+# context: a path that does not start its own line, a group or transform,
+# defs, other shapes, text, styling (on the root <svg> too), clipping, masks,
+# filters, gradients, patterns and url(#...) references.
+if [ "$(grep -o '<path[[:space:]>/]' "$logo" | wc -l)" -ne "$(printf '%s\n' "$paths" | wc -l)" ] ||
+  grep -Eq '<(g|defs|use|symbol|text|rect|circle|ellipse|line|polyline|polygon|image|style|clipPath|mask|filter|linearGradient|radialGradient|pattern)[[:space:]>/]|transform=|style=|class=|url\(#|<svg[^>]*(fill|stroke|opacity)' "$logo" ||
+  [ "$(grep -c '<svg[[:space:]>]' "$logo")" -ne 1 ]; then
   echo "$logo has drawing beyond top-level <path> lines: update this script" >&2
   exit 1
 fi
@@ -94,9 +98,16 @@ cat >"$tmp/site.webmanifest" <<EOF
 }
 EOF
 
+# Stage the whole set and swap it in only once it is complete: a missing
+# pkgdown/favicon/ would send the next local site build to the API again.
+stage="$tmp/out"
+mkdir "$stage"
+for f in favicon.svg favicon.ico favicon-96x96.png apple-touch-icon.png \
+  web-app-manifest-192x192.png web-app-manifest-512x512.png site.webmanifest; do
+  [ -s "$tmp/$f" ] || { echo "$f was not built; $out left as it was" >&2; exit 1; }
+  cp "$tmp/$f" "$stage/"
+done
+mkdir -p "$(dirname "$out")"
 rm -rf "$out"
-mkdir -p "$out"
-cp "$tmp"/favicon.svg "$tmp"/favicon.ico "$tmp"/favicon-96x96.png \
-  "$tmp"/apple-touch-icon.png "$tmp"/web-app-manifest-*.png \
-  "$tmp"/site.webmanifest "$out"/
+mv "$stage" "$out"
 ls -l "$out"
