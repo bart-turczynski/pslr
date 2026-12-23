@@ -82,12 +82,10 @@ psl_refresh_error_classes <- c(
 # makes "errors carry no transport traces" checkable.
 psl_refresh_reason_pattern <- "^[a-z][a-z0-9_]{0,31}$"
 
-# Validate and normalize the data fields of one refresh error.
-psl_refresh_error_data <- function(...) {
-  data <- list(...)
-  if (!length(data)) {
-    return(list())
-  }
+# Refuse error data unless every field is named, on the allow-list, and a
+# single value. This is the check that keeps bodies, headers, and traces out of
+# a refresh error.
+psl_check_refresh_error_fields <- function(data) {
   fields <- names(data)
   if (is.null(fields) || !all(nzchar(fields))) {
     stop("Refresh error fields must all be named.", call. = FALSE)
@@ -110,6 +108,16 @@ psl_refresh_error_data <- function(...) {
       )
     }
   }
+  invisible(NULL)
+}
+
+# Validate and normalize the data fields of one refresh error.
+psl_refresh_error_data <- function(...) {
+  data <- list(...)
+  if (!length(data)) {
+    return(list())
+  }
+  psl_check_refresh_error_fields(data)
   if (
     !is.null(data$reason) && !grepl(psl_refresh_reason_pattern, data$reason)
   ) {
@@ -118,7 +126,7 @@ psl_refresh_error_data <- function(...) {
       call. = FALSE
     )
   }
-  for (field in intersect(fields, c("request_url", "effective_url"))) {
+  for (field in intersect(names(data), c("request_url", "effective_url"))) {
     data[[field]] <- psl_redact_url(data[[field]])
   }
   data

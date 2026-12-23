@@ -297,18 +297,35 @@ psl_check_optional_string <- function(value, what) {
   invisible(NULL)
 }
 
+psl_check_response_status <- function(status) {
+  ok <- is.integer(status) &&
+    length(status) == 1L &&
+    !is.na(status) &&
+    status >= 100L &&
+    status <= 599L
+  if (!ok) {
+    stop("`status` must be a single HTTP status code.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+# `NA` is a valid count: a transport that followed redirects itself may not
+# know how many there were.
+psl_check_response_redirects <- function(redirects) {
+  ok <- is.integer(redirects) &&
+    length(redirects) == 1L &&
+    (is.na(redirects) || redirects >= 0L)
+  if (!ok) {
+    stop("`redirects` must be a non-negative count or NA.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
 validate_psl_transport_response <- function(x) {
   if (!inherits(x, "psl_transport_response")) {
     stop("A transport must return a psl_transport_response.", call. = FALSE)
   }
-  status_ok <- is.integer(x$status) &&
-    length(x$status) == 1L &&
-    !is.na(x$status) &&
-    x$status >= 100L &&
-    x$status <= 599L
-  if (!status_ok) {
-    stop("`status` must be a single HTTP status code.", call. = FALSE)
-  }
+  psl_check_response_status(x$status)
   psl_check_optional_string(x$effective_url, "effective_url")
   psl_check_optional_string(x$body_path, "body_path")
   count_ok <- is.integer(x$bytes_downloaded) &&
@@ -317,12 +334,7 @@ validate_psl_transport_response <- function(x) {
   if (!count_ok) {
     stop("`bytes_downloaded` must be a non-negative count.", call. = FALSE)
   }
-  redirects_ok <- is.integer(x$redirects) &&
-    length(x$redirects) == 1L &&
-    (is.na(x$redirects) || x$redirects >= 0L)
-  if (!redirects_ok) {
-    stop("`redirects` must be a non-negative count or NA.", call. = FALSE)
-  }
+  psl_check_response_redirects(x$redirects)
   x
 }
 

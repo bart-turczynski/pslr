@@ -61,6 +61,14 @@ psl_valid_sha256_ref <- function(x) {
     grepl("^sha256:[0-9a-f]{64}$", x, useBytes = TRUE)
 }
 
+# Is `hex` a complete lowercase digest of `algorithm`? FALSE for an algorithm
+# pslr does not hash, whatever the digest looks like.
+psl_valid_digest <- function(algorithm, hex) {
+  width <- switch(algorithm, sha256 = 64L, md5 = 32L, NULL)
+  !is.null(width) &&
+    grepl(sprintf("^[0-9a-f]{%d}$", width), hex, useBytes = TRUE)
+}
+
 # Compatibility reader: split any checksum reference pslr has ever recorded
 # into its algorithm and lowercase hex digest. Legacy caches carry `md5:<hex>`
 # and legacy `sha256:<hex>` values that must stay readable and verifiable; only
@@ -78,11 +86,7 @@ psl_parse_checksum <- function(x) {
   x <- psl_ascii_lower(x)
   algorithm <- sub(":.*$", "", x, useBytes = TRUE)
   hex <- sub("^[^:]+:", "", x, useBytes = TRUE)
-  width <- switch(algorithm, sha256 = 64L, md5 = 32L, NULL)
-  if (
-    is.null(width) ||
-      !grepl(sprintf("^[0-9a-f]{%d}$", width), hex, useBytes = TRUE)
-  ) {
+  if (!psl_valid_digest(algorithm, hex)) {
     return(NULL)
   }
   list(algorithm = algorithm, hex = hex)
@@ -230,30 +234,40 @@ psl_schema_na <- function(type) {
   switch(type, character = NA_character_, integer = NA_integer_, logical = NA)
 }
 
+# Is `x` a single non-missing whole number, of either numeric type? An infinite
+# value counts as whole, so a caller that cannot take one checks for it.
+psl_is_whole_number <- function(x) {
+  is.numeric(x) && length(x) == 1L && !is.na(x) && x == trunc(x)
+}
+
 # Coerce a whole-number argument to integer, leaving anything else untouched so
 # the validator reports it as a type problem instead of silently accepting it.
 psl_as_count <- function(x) {
-  whole <- is.numeric(x) && length(x) == 1L && !is.na(x) && x == trunc(x)
-  if (whole) as.integer(x) else x
+  if (psl_is_whole_number(x)) as.integer(x) else x
 }
 
-# Describe the first contract violation in one field, or NULL when it holds.
-psl_field_problem <- function(value, spec) {
+# Describe why `value` is not a single value of storage type `type`, or NULL
+# when it is. A typed `NA` passes; whether one is allowed is decided later.
+psl_field_type_problem <- function(value, type) {
   if (length(value) != 1L) {
     return("must be a single value")
   }
   ok_type <- switch(
-    spec$type,
+    type,
     character = is.character(value),
     integer = is.integer(value),
     logical = is.logical(value)
   )
   if (!ok_type) {
-    return(sprintf("must be a single %s value", spec$type))
+    return(sprintf("must be a single %s value", type))
   }
-  if (is.na(value)) {
-    return(if (spec$optional) NULL else "must not be NA")
-  }
+  NULL
+}
+
+# Describe the first way a non-missing value of the right type falls outside
+# its field's contract, or NULL when it holds. The field's own check runs last,
+# so it only ever sees a value that passed everything else.
+psl_field_value_problem <- function(value, spec) {
   if (identical(spec$type, "character") && !nzchar(value)) {
     return("must not be an empty string")
   }
@@ -264,6 +278,18 @@ psl_field_problem <- function(value, spec) {
     return(spec$message)
   }
   NULL
+}
+
+# Describe the first contract violation in one field, or NULL when it holds.
+psl_field_problem <- function(value, spec) {
+  problem <- psl_field_type_problem(value, spec$type)
+  if (!is.null(problem)) {
+    return(problem)
+  }
+  if (is.na(value)) {
+    return(if (spec$optional) NULL else "must not be NA")
+  }
+  psl_field_value_problem(value, spec)
 }
 
 # Strictly validate one record against its schema. Rejects, in order: a

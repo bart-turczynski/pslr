@@ -118,6 +118,28 @@ psl_valid_url_host <- function(host) {
 # Normalization
 # ---------------------------------------------------------------------------
 
+# Refuse the parts of an absolute URL that a source identity must not have: any
+# scheme but https, credentials, a fragment, or a query string. `url` is the
+# whole URL, for the error. The host is vetted by `psl_normalize_authority()`.
+psl_check_source_url_parts <- function(parts, url) {
+  if (!identical(psl_ascii_lower(parts$scheme), "https")) {
+    psl_url_policy_stop("Refresh refused: %s is not an https URL.", url)
+  }
+  if (grepl("@", parts$authority, fixed = TRUE)) {
+    psl_url_policy_stop("Refresh refused: %s must not embed credentials.", url)
+  }
+  if (nzchar(parts$fragment)) {
+    psl_url_policy_stop("Refresh refused: %s must not carry a fragment.", url)
+  }
+  if (nzchar(parts$query)) {
+    psl_url_policy_stop(
+      "Refresh refused: %s must not carry a query string.",
+      url
+    )
+  }
+  invisible(NULL)
+}
+
 # Accept one refresh source URL and return its normalized form: the source
 # identity. Anything the policy rejects raises here, before a request is built.
 psl_normalize_source_url <- function(url) {
@@ -136,21 +158,7 @@ psl_normalize_source_url <- function(url) {
   if (is.null(parts)) {
     psl_url_policy_stop("Refresh refused: %s is not an absolute URL.", url)
   }
-  if (!identical(psl_ascii_lower(parts$scheme), "https")) {
-    psl_url_policy_stop("Refresh refused: %s is not an https URL.", url)
-  }
-  if (grepl("@", parts$authority, fixed = TRUE)) {
-    psl_url_policy_stop("Refresh refused: %s must not embed credentials.", url)
-  }
-  if (nzchar(parts$fragment)) {
-    psl_url_policy_stop("Refresh refused: %s must not carry a fragment.", url)
-  }
-  if (nzchar(parts$query)) {
-    psl_url_policy_stop(
-      "Refresh refused: %s must not carry a query string.",
-      url
-    )
-  }
+  psl_check_source_url_parts(parts, url)
   paste0(
     "https://",
     psl_normalize_authority(parts$authority, url),

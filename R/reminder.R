@@ -87,12 +87,7 @@ psl_reminder_check_enable <- function(enable) {
 # The interval is a whole number of days of at least one: a sub-day reminder
 # would fire on every attach, and a fractional one has no persisted form.
 psl_reminder_check_every <- function(every) {
-  ok <- is.numeric(every) &&
-    length(every) == 1L &&
-    !is.na(every) &&
-    is.finite(every) &&
-    every == trunc(every) &&
-    every >= 1
+  ok <- psl_is_whole_number(every) && is.finite(every) && every >= 1
   if (!ok) {
     stop(
       "`every` must be a single whole number of days of at least one.",
