@@ -235,7 +235,7 @@ psl_schema_na <- function(type) {
 }
 
 # Is `x` a single non-missing whole number, of either numeric type? An infinite
-# value counts as whole, so a caller that cannot take one checks for it.
+# value counts as whole; refusing one is up to the caller.
 psl_is_whole_number <- function(x) {
   is.numeric(x) && length(x) == 1L && !is.na(x) && x == trunc(x)
 }

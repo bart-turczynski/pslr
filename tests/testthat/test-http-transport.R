@@ -880,12 +880,12 @@ test_that("a response reports its first invalid field, in a fixed order", {
   expect_identical(validate(fields), new_psl_transport_response(200L))
 })
 
-test_that("a response takes only an integer status inside 100 to 599", {
+test_that("a response takes only a single whole status inside 100 to 599", {
   for (status in list(100L, 599L, 200)) {
     response <- new_psl_transport_response(status)
     expect_identical(response$status, as.integer(status))
   }
-  for (status in list(NULL, "200", 200.5, c(200L, 304L), integer())) {
+  for (status in list(99L, 600L, NULL, "200", 200.5, 200:201, integer())) {
     expect_error(new_psl_transport_response(status), "HTTP status code")
   }
 })

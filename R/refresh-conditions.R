@@ -83,8 +83,8 @@ psl_refresh_error_classes <- c(
 psl_refresh_reason_pattern <- "^[a-z][a-z0-9_]{0,31}$"
 
 # Refuse error data unless every field is named, on the allow-list, and a
-# single value. This is the check that keeps bodies, headers, and traces out of
-# a refresh error.
+# single value. The allow-list keeps bodies, headers, and traces out of a
+# refresh error; what the allowed fields may hold is up to the caller.
 psl_check_refresh_error_fields <- function(data) {
   fields <- names(data)
   if (is.null(fields) || !all(nzchar(fields))) {
