@@ -850,3 +850,54 @@ test_that("repeated validator headers read the same in vector and list form", {
     "\"old\""
   )
 })
+
+test_that("a response reports its first invalid field, in a fixed order", {
+  good <- unclass(new_psl_transport_response(200L))
+  validate <- \(fields) {
+    validate_psl_transport_response(
+      structure(fields, class = "psl_transport_response")
+    )
+  }
+  expect_error(
+    validate_psl_transport_response(good),
+    "A transport must return a psl_transport_response.",
+    fixed = TRUE
+  )
+  # Each field is repaired in turn, so the next one becomes the first fault.
+  messages <- c(
+    status = "`status` must be a single HTTP status code.",
+    effective_url = "`effective_url` must be a single string or NA.",
+    body_path = "`body_path` must be a single string or NA.",
+    bytes_downloaded = "`bytes_downloaded` must be a non-negative count.",
+    redirects = "`redirects` must be a non-negative count or NA."
+  )
+  fields <- good
+  fields[names(messages)] <- list(-1L)
+  for (field in names(messages)) {
+    expect_error(validate(fields), messages[[field]], fixed = TRUE)
+    fields[[field]] <- good[[field]]
+  }
+  expect_identical(validate(fields), new_psl_transport_response(200L))
+})
+
+test_that("a response takes only an integer status inside 100 to 599", {
+  for (status in list(100L, 599L, 200)) {
+    response <- new_psl_transport_response(status)
+    expect_identical(response$status, as.integer(status))
+  }
+  for (status in list(NULL, "200", 200.5, c(200L, 304L), integer())) {
+    expect_error(new_psl_transport_response(status), "HTTP status code")
+  }
+})
+
+test_that("a response redirect count may be unknown but not negative", {
+  unknown <- new_psl_transport_response(200L, redirects = NA_integer_)
+  expect_identical(unknown$redirects, NA_integer_)
+  for (redirects in list(NULL, NA, "1", -1L, 1:2, integer())) {
+    expect_error(
+      new_psl_transport_response(200L, redirects = redirects),
+      "`redirects` must be a non-negative count or NA.",
+      fixed = TRUE
+    )
+  }
+})

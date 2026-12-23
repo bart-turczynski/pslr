@@ -341,3 +341,37 @@ test_that("printing an error is concise and shows only coarse fields", {
 test_that("an error with no coarse fields prints just its heading", {
   expect_length(format(psl_refresh_schema_error("unknown schema")), 2L)
 })
+
+test_that("error fields are checked names first, then shape, then reason", {
+  secret <- "https://user:hunter2@example.org/list.dat"
+  problem <- \(...) conditionMessage(expect_error(psl_refresh_error_data(...)))
+  expect_identical(
+    problem("unnamed", body = "x", status = 1:2),
+    "Refresh error fields must all be named."
+  )
+  expect_identical(
+    problem(status = 1:2, body = "x", trace = "y", reason = "Not OK"),
+    "A refresh error must not carry field(s): body, trace."
+  )
+  expect_identical(
+    problem(reason = "Not OK", status = 1:2),
+    "Refresh error field `status` must be a single value."
+  )
+  expect_identical(
+    problem(request_url = secret, reason = "Not OK"),
+    "Refresh error field `reason` must be a short lowercase token."
+  )
+})
+
+test_that("error fields keep their order and lose URL credentials", {
+  expect_identical(psl_refresh_error_data(), list())
+  secret <- "https://user:hunter2@example.org/list.dat"
+  data <- psl_refresh_error_data(
+    reason = "dns",
+    effective_url = secret,
+    request_url = secret
+  )
+  expect_named(data, c("reason", "effective_url", "request_url"))
+  expect_identical(data$request_url, psl_redact_url(secret))
+  expect_identical(data$effective_url, psl_redact_url(secret))
+})
