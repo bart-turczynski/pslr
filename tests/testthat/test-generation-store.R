@@ -279,3 +279,36 @@ test_that("the store carries reminder and source records unchanged", {
   expect_identical(source_state$record$request_url, url)
   expect_identical(source_state$record$last_result, "updated")
 })
+
+test_that("a generation number is checked for shape before the limit", {
+  bad <- list(NULL, "1", TRUE, c(1, 2), numeric(), NaN, -Inf, 1e8 + 0.5)
+  for (value in bad) {
+    expect_error(
+      psl_generation_name(value),
+      "`generation` must be a single positive whole number.",
+      fixed = TRUE
+    )
+  }
+  expect_error(
+    psl_generation_name(Inf),
+    "Generation Inf exceeds the 99999999-generation stream limit.",
+    fixed = TRUE
+  )
+})
+
+test_that("a refused keep removes nothing and an infinite one keeps all", {
+  dir <- withr::local_tempdir()
+  checksum <- paste0("sha256:", strrep("a", 64L))
+  for (i in seq_len(4L)) {
+    psl_store_append(dir, \(g) new_psl_selection(checksum, generation = g))
+  }
+  for (value in list(NULL, "2", TRUE, c(2, 3), numeric(), NaN, -Inf, 1)) {
+    expect_error(
+      psl_store_compact(dir, keep = value),
+      "`keep` must be a single whole number of at least two.",
+      fixed = TRUE
+    )
+  }
+  expect_identical(psl_store_compact(dir, keep = Inf), character())
+  expect_identical(psl_generation_numbers(dir), 1:4)
+})

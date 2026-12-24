@@ -483,3 +483,40 @@ test_that("reminder construction guards misspelled optional arguments", {
     "Unexpected argument\\(s\\): evry"
   )
 })
+
+test_that("a field reports its first contract violation only", {
+  spec <- psl_schema_field(
+    "character",
+    choices = c("a", "b"),
+    check = \(value) identical(value, "a"),
+    message = "must be the first choice"
+  )
+  expect_identical(psl_field_problem(1:2, spec), "must be a single value")
+  expect_identical(
+    psl_field_problem(NA, spec),
+    "must be a single character value"
+  )
+  expect_identical(psl_field_problem(NA_character_, spec), "must not be NA")
+  expect_identical(psl_field_problem("", spec), "must not be an empty string")
+  expect_identical(psl_field_problem("c", spec), "must be one of: a, b")
+  expect_identical(psl_field_problem("b", spec), "must be the first choice")
+  expect_null(psl_field_problem("a", spec))
+})
+
+test_that("an optional NA field skips its choices and its check", {
+  spec <- psl_schema_field(
+    "integer",
+    optional = TRUE,
+    choices = 1:2,
+    check = \(value) stop("the check must not run"),
+    message = "unused"
+  )
+  expect_null(psl_field_problem(NA_integer_, spec))
+  # A value outside the choices is reported before the check runs, too.
+  expect_identical(psl_field_problem(3L, spec), "must be one of: 1, 2")
+  # The NA still has to be of the field's own type.
+  expect_identical(
+    psl_field_problem(NA, spec),
+    "must be a single integer value"
+  )
+})

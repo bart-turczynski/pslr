@@ -6,7 +6,7 @@ not carry on its own. For how to write the code these gates check, see
 
 pslr runs fleet-ci's tiered CI (seor ADR 0012). `.gitlab-ci.yml` includes
 fleet-ci's `templates/r-package.yml`, pinned by commit SHA, and sets only
-package variables plus three `x-*` jobs; `.fleet-ci.yml` holds the local
+package variables plus two `x-*` jobs; `.fleet-ci.yml` holds the local
 gate's settings, and `.fleet-ci/` is fleet-ci's vendored gate (re-run
 fleet-ci's `bin/vendor`, never edit it). The job names below are the
 template's.
@@ -17,8 +17,8 @@ template's.
 | --- | --- | --- |
 | hygiene hooks | pre-commit, at commit and at push | `.pre-commit-config.yaml`. At commit and again at push: the hygiene fixers (end of file, trailing whitespace, line endings), the large-file, merge-conflict, YAML, TOML and case-conflict checks, Air and codespell. At push only: the citation, BugReports, NEWS and toolchain checks, the `check-citation.py`, `check-bugreports.py`, `check-news.py` and `bestpractices-url.py` self-tests when those scripts change, and the warn-only `fleet-ci-hook-installed` check |
 | T0 | every push whose diff against `main` is docs-only (`docs/**/*.md`, `design/**/*.md`, `_pkgdown.yml`), locally, the pre-push hook | the gate's docs tier, `.fleet-ci/gate` in the fleet image (`fleet-r-idn2`): spelling and `pkgdown::check_pkgdown()` |
-| T1 | every other push, locally, the pre-push hook | the gate's full tier: T0's checks, then on the host the NEWS heading and tag check (`scripts/check-news-version.sh`), and in the image punycoder rebuilt from source with libidn2 and asserted (`scripts/punycoder-backend.R`), docs drift (`scripts/check-docs-drift.R`), lintr, README drift (`scripts/check-readme-drift.sh`), the URL check (`tools/check-urls.R`), one `R CMD check --as-cran` (`NOT_CRAN=true`, incoming checks off) against the rebuilt punycoder, and one more check under `LC_ALL=C.UTF-8` followed by the case-folding locale assertion (`scripts/check-locale-legs.R`). Before docs drift, what `cpp11::cpp_register()` needs (decor) goes into the run library (`scripts/cpp-register-needs.R`) |
-| T2 | the weekly `deep-check` schedule; every T3 run | `t2-check-release`, `t2-check-oldrel`, `t2-check-devel`, `t2-floor` (R 4.1.3), `t2-sanitizers` (R-hub clang-ASAN/UBSAN), `t2-locale` (the case-folding locales, a `LC_ALL=C.UTF-8` check and the assertion), `t2-ascran` (incoming on, its remote half off), `coverage` (fails below 95%), `osv-audit`, `security-audit`, `citation-version`, and pslr's `x-check-idn2` (punycoder rebuilt with libidn2, asserted) and `x-sanitizers-gcc` (gcc ASAN/UBSAN, natively on arm64) |
+| T1 | every other push, locally, the pre-push hook | the gate's full tier: on the host the NEWS heading and tag check (`scripts/check-news-version.sh`), then in the image punycoder rebuilt from source with libidn2 and asserted (the gate's own step on `fleet-r-idn2`), T0's checks, docs drift (`scripts/check-docs-drift.R`), lintr, README drift (`scripts/check-readme-drift.sh`), the URL check (`tools/check-urls.R`), one `R CMD check --as-cran` (`NOT_CRAN=true`, incoming checks off) against the rebuilt punycoder, and one more check under `LC_ALL=C.UTF-8` followed by the case-folding locale assertion (`scripts/check-locale-legs.R`). Before docs drift, what `cpp11::cpp_register()` needs (decor) goes into the run library (`scripts/cpp-register-needs.R`) |
+| T2 | the weekly `deep-check` schedule; every T3 run | `t2-check-release`, `t2-check-oldrel`, `t2-check-devel`, `t2-floor` (R 4.1.3), `t2-sanitizers` (R-hub clang-ASAN/UBSAN), `t2-locale` (the case-folding locales, a `LC_ALL=C.UTF-8` check and the assertion), `t2-ascran` (incoming on, its remote half off), `coverage` (fails below 95%), `osv-audit`, `security-audit`, `citation-version`, and pslr's `x-sanitizers-gcc` (gcc ASAN/UBSAN, natively on arm64) |
 | T3 | a `RELEASE=1` web pipeline on `main`; a `v*` tag | all of T2 plus `t3-manual` (the PDF manual) and pslr's `x-psl-upstream-check` (allowed to fail); the tag, or `RELEASE=1` on a tag, adds `pages` |
 
 Pushes to `main` or a branch, merge requests and API pipelines (`glab ci run`)
@@ -167,16 +167,15 @@ inherit it.
 
 ## Gaps accepted in the fleet-ci migration
 
-- **The template's release legs check the fallback build of punycoder.**
-  `t2-check-release`, `t2-ascran` and `coverage` run on `fleet-r-idn2`
+- **Nothing asserts the fallback build of punycoder.** `t2-check-release`,
+  `t2-ascran`, `coverage` and the local gate run on `fleet-r-idn2`
   (`FLEET_RELEASE_VARIANT`, which must equal `.fleet-ci.yml`'s `variant`),
-  but they install punycoder as Posit Package Manager's binary, which is
-  built without libidn2 (SEOR-vpihrxww), as do the oldrel, devel, floor,
-  sanitizer and locale legs. Those legs are the fallback cell; nothing
-  asserts their backend. The libidn2 cell is `x-check-idn2` in T2 and the
-  local gate before every push: each rebuilds punycoder from source in
-  `fleet-r-idn2` and asserts the libidn2 backend. The former CI had no
-  libidn2 cell at all. Coverage measures the fallback build.
+  where fleet-ci rebuilds punycoder from source and asserts the libidn2
+  backend, so coverage measures the libidn2 build. The fallback cell is
+  the oldrel, locale and `x-sanitizers-gcc` legs, which install Posit Package
+  Manager's binary, built without libidn2, and the floor leg, which compiles
+  punycoder where libidn2 is missing. No job checks that they still are, and
+  none reports which backend the devel and `t2-sanitizers` legs compile.
 - **The case-folding locale legs run on one R version.** The former `.r-deps`
   setup built `tr_TR.UTF-8` and `az_AZ.UTF-8` in every job that installed the
   package, so `check`, `coverage`, every `full-check` leg (devel, 4.6, 4.5,
@@ -215,10 +214,10 @@ inherit it.
   and `OSSINDEX_TOKEN` are project variables, but every R job the template
   defines, and pslr's `x-*` jobs through `.fleet-r`'s `before_script`,
   drops them unless `OSSINDEX_AUDIT_REQUIRED` is `true`, which
-  `security-audit` alone sets (fleet-ci `ae2c640`, the pinned template).
+  `security-audit` alone sets (fleet-ci `3eb3ef7`, the pinned template).
   So `test-security.R`'s audit skips in `t2-check-release`,
   `t2-check-oldrel`, `t2-check-devel`, `t2-locale`, `t2-sanitizers`,
-  `t3-manual`, `x-check-idn2` and `x-sanitizers-gcc`, and calls OSS Index
+  `t3-manual` and `x-sanitizers-gcc`, and calls OSS Index
   (Sonatype Guide's compatibility endpoint, through `helper-guide.R`'s
   client since SEOR-xrxmvpnd) only in `security-audit`.
   `test-osv.R` needs no credentials and calls osv.dev in all of those legs,

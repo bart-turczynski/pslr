@@ -61,13 +61,7 @@ psl_generation_max <- 99999999L
 
 # File name for one generation number.
 psl_generation_name <- function(generation) {
-  if (
-    !is.numeric(generation) ||
-      length(generation) != 1L ||
-      is.na(generation) ||
-      generation != trunc(generation) ||
-      generation < 1L
-  ) {
+  if (!psl_is_whole_number(generation) || generation < 1L) {
     stop("`generation` must be a single positive whole number.", call. = FALSE)
   }
   if (generation > psl_generation_max) {
@@ -274,13 +268,7 @@ psl_store_append <- function(dir, build, validate = NULL) {
 # an `ok` one and hide the fault. Temporary files are left alone; they belong to
 # a possibly live writer. Returns the removed paths invisibly.
 psl_store_compact <- function(dir, keep = 2L, validate = NULL) {
-  if (
-    !is.numeric(keep) ||
-      length(keep) != 1L ||
-      is.na(keep) ||
-      keep != trunc(keep) ||
-      keep < 2L
-  ) {
+  if (!psl_is_whole_number(keep) || keep < 2L) {
     stop("`keep` must be a single whole number of at least two.", call. = FALSE)
   }
   entries <- psl_store_entries(dir, validate)

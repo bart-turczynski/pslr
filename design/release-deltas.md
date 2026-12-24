@@ -19,7 +19,7 @@ pslr's deltas:
   [docs/git-workflow.md](../docs/git-workflow.md#the-tiers).
   The suite runs against the current CRAN punycoder built from source with
   libidn2 (as on CRAN's Debian flavors) in the local gate before every push
-  and in T2's `x-check-idn2`. The Unicode output path
+  and in T2's release legs. The Unicode output path
   (`decode_ascii_pool()` in `R/query.R`) calls `punycoder::puny_decode()`,
   which tries libidn2 first when punycoder was built with it, and that build
   can decode differently: rurl 3.1.0's first upload failed CRAN's Debian

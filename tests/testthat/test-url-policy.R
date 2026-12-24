@@ -470,3 +470,23 @@ test_that("a fetch rejects an unknown request argument", {
     class = "error"
   )
 })
+
+test_that("a URL with several faults is refused for the first one checked", {
+  # Each URL repairs the fault the one before it was refused for.
+  faults <- c(
+    "ftp://u:p@bad_host_/a b?q#f" = "whitespace or control characters",
+    "ftp://u:p@bad_host_/a?q#f" = "is not an https URL",
+    "https://u:p@bad_host_/a?q#f" = "must not embed credentials",
+    "https://bad_host_/a?q#f" = "must not carry a fragment",
+    "https://bad_host_/a?q" = "must not carry a query string",
+    "https://bad_host_/a" = "has no usable host"
+  )
+  for (url in names(faults)) {
+    err <- expect_error(
+      psl_normalize_source_url(url),
+      class = "pslr_refresh_url_policy_error"
+    )
+    expect_match(conditionMessage(err), faults[[url]], fixed = TRUE)
+    expect_identical(err$request_url, psl_redact_url(url))
+  }
+})

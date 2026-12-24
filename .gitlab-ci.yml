@@ -13,20 +13,19 @@
 # same SHA, in one merge request: .fleet-ci/VERSION must equal `ref:`.
 include:
   - project: bart-turczynski/fleet-ci
-    ref: ae2c64009b46a968e2d4d8ed02cc4d36f87f9480
+    ref: 3eb3ef76b8a30ed816ad7154180437a6f43fc1c8
     file: templates/r-package.yml
 
 variables:
   # punycoder's configure builds its libidn2 backend when pkg-config finds
   # libidn2, as on CRAN's Debian flavors, and pslr hands every host to
   # punycoder, whose two builds can decode differently (rurl's
-  # RURL-woljcpfu). The local gate runs on the image with libidn2 and
-  # rebuilds punycoder there (.fleet-ci.yml), and its `variant` must equal
-  # this, so the release legs (t2-check-release, t2-ascran, coverage) run on
-  # fleet-r-idn2 too. They install punycoder's Posit Package Manager binary,
-  # which is built without libidn2 (SEOR-vpihrxww), so they check the
-  # fallback build, as the oldrel, devel, floor, sanitizer and locale legs
-  # do; x-check-idn2 below rebuilds punycoder with libidn2 and asserts it.
+  # RURL-woljcpfu). On this variant fleet-ci rebuilds punycoder from source
+  # and fails unless it reports the libidn2 backend, in the release legs
+  # (t2-check-release, t2-ascran, coverage) and in the local gate, whose
+  # `variant` (.fleet-ci.yml) must equal this. The oldrel, floor, locale
+  # and gcc sanitizer legs check the build without libidn2, the fallback
+  # cell (docs/git-workflow.md).
   FLEET_RELEASE_VARIANT: "fleet-r-idn2"
   # t2-ascran runs CRAN incoming feasibility with its remote half off: ADR
   # 0004 grandfathered pslr's remote suppression pending its own ticket, and
@@ -41,33 +40,6 @@ variables:
   # the first T2 run: docs/git-workflow.md, "Gaps accepted".
   FLEET_FLOOR_R: "4.1.3"
   FLEET_FLOOR_SNAPSHOT: "https://packagemanager.posit.co/cran/__linux__/focal/2026-10-28"
-
-# punycoder built with libidn2, at the release R version: the cell CRAN's
-# Debian flavors build (SEOR-hxxxkmws). It runs on the global
-# FLEET_RELEASE_VARIANT, fleet-r-idn2, and scripts/punycoder-backend.R
-# rebuilds punycoder from source there and fails the job unless the build
-# reports the libidn2 backend, so this job is never silently the fallback
-# cell. The local gate does the same before every push; this is the cell's
-# run in CI. Copied from rurl's x-check-idn2.
-x-check-idn2:
-  extends: .t2-job
-  image: $FLEET_RELEASE_IMAGE
-  variables:
-    NOT_CRAN: "true"
-    _R_CHECK_CRAN_INCOMING_: "false"
-    _R_CHECK_CRAN_INCOMING_REMOTE_: "false"
-    FLEET_CHECK_ARGS: "--no-manual"
-    FLEET_BUILD_ARGS: "--no-manual --compact-vignettes=gs+qpdf"
-  before_script:
-    - !reference [.fleet-r, before_script]
-  script:
-    - fleet-tools Rscript scripts/punycoder-backend.R "$FLEET_RUN_LIB" libidn2
-    - !reference [.fleet-scripts, check]
-  artifacts:
-    when: always
-    expire_in: 1 week
-    paths:
-      - check/
 
 # ASAN + UBSAN over the C++ matcher with the image's own gcc, natively on the
 # arm64 runner: the former `sanitizers` job, kept beside the template's

@@ -333,3 +333,22 @@ for (locale in readLines(test_path("fixtures", "case-folding-locales.txt"))) {
     expect_identical(rules$section, c("icann", "private"))
   })
 }
+
+test_that("comments and blank lines are skipped outside a section too", {
+  lines <- c(
+    "// a comment",
+    "//com",
+    "",
+    " indented.example",
+    psl_doc(icann = c("//net", "", "\torg", "com // trailing"))
+  )
+  rules <- parse_psl_lines(lines)
+  expect_identical(rules$raw, "com")
+  expect_identical(rules$line, match("com // trailing", lines))
+  # A single leading slash is rule content, not a comment.
+  expect_error(
+    parse_psl_lines("/com"),
+    "rule appears outside any ICANN or PRIVATE section",
+    fixed = TRUE
+  )
+})

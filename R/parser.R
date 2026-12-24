@@ -196,7 +196,13 @@ psl_update_section <- function(marker, section, section_opens, number) {
   list(section = NA_character_, section_opens = section_opens)
 }
 
+# The rule content of one line, or `character()` when it holds none. A line
+# starting with `//` is a comment. Any other line is read only up to its first
+# whitespace (PRD s8.1), so a blank or indented one yields nothing.
 psl_rule_token <- function(line) {
+  if (startsWith(line, "//")) {
+    return(character())
+  }
   regmatches(line, regexpr("^[^[:space:]]+", line))
 }
 
@@ -282,12 +288,6 @@ parse_psl_lines <- function(lines) {
       next
     }
 
-    if (startsWith(line, "//")) {
-      next # full-line comment
-    }
-
-    # Read rule content only up to the first whitespace (PRD s8.1). A line that
-    # is blank or starts with whitespace yields no rule content.
     token <- psl_rule_token(line)
     if (length(token) == 0L) {
       next
