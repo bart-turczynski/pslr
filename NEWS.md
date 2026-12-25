@@ -7,6 +7,7 @@
 * `psl_refresh()` repairs a cached list whose metadata file is damaged, and a list that cannot be saved is a `pslr_refresh_publication_error`, recorded as the last attempt (#12).
 * **Breaking:** a list with a one-label exception rule, such as `!com`, no longer loads; an exception removes its first label, so it needs two (#13).
 * `psl_cache_prune(keep = Inf)` keeps every snapshot, and `psl_refresh()` fails at once, with the reason, when the cache folder cannot be written (#13).
+* `psl_reminder()` refuses an `every` above the integer range with an error about `every` (#6).
 
 # pslr 1.2.2
 

@@ -142,6 +142,19 @@ test_that("`every` is validated as a whole number of days of at least one", {
   expect_error(psl_reminder(enable = TRUE, every = Inf), "whole number")
 })
 
+test_that("`every` above the integer range is refused by name", {
+  local_pslr_clean()
+  expect_no_warning(
+    expect_error(
+      psl_reminder(enable = TRUE, every = 1e10),
+      "`every` must be .* at most 2147483647"
+    )
+  )
+  expect_false(psl_reminder()$stored)
+  longest <- psl_reminder(enable = TRUE, every = .Machine$integer.max)
+  expect_identical(longest$interval, .Machine$integer.max)
+})
+
 test_that("`enable` is validated and `every` alone is rejected", {
   local_pslr_clean()
   expect_error(psl_reminder(enable = NA), "TRUE, FALSE, or NULL")
