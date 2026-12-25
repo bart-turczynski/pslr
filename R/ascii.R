@@ -69,9 +69,10 @@ psl_drops_top_bit <- function() {
 # translated to UTF-8; `NA` where it is no text in that encoding. Each element
 # must hold a byte above 0x7f, which is no text where R drops its top bit.
 #
-# In a Latin-1 session, R reads its text as Windows-1252, as enc2utf8() does.
-# There iconv() from "" reads the bytes 80 to 9f as control characters, so
-# "\x9a", an "\u0161" to R, made a host invalid (#27).
+# In a Latin-1 session, it is read as Windows-1252, which is how R reads text
+# marked Latin-1 and, since 4.3, how enc2utf8() reads unmarked text there. On
+# Linux and macOS, iconv() from "" reads the bytes 80 to 9f as control
+# characters instead, so "\x9a", an "\u0161" to R, made a host invalid (#27).
 psl_native_to_utf8 <- function(x) {
   if (psl_drops_top_bit()) {
     return(rep(NA_character_, length(x)))
