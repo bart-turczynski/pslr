@@ -32,8 +32,9 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 # R version for the `sanitize` tier. One release version is enough: the tier
-# exercises the C++ matcher, not R's version surface, and each leg is slow.
-sanitize_version=4.5
+# exercises the C++ matcher, not R's version surface, and each leg is slow. Each
+# version has libraries of its own, because packages are built for one R.
+sanitize_version=4.6
 
 if [ -t 1 ]; then
   c_reset=$'\033[0m'; c_bold=$'\033[1m'
@@ -61,6 +62,10 @@ sanitize_prepare='
   cp -a /pkg /src && cd /src
   rm -f src/*.o src/*.so
   rm -rf check *.Rcheck
+  # The image of an older R installs from a CRAN snapshot of that time, which
+  # can lack a version that DESCRIPTION asks for.
+  echo "options(repos = c(CRAN = sub(\"/[0-9-]+\$\", \"/latest\", getOption(\"repos\")[[\"CRAN\"]])))" \
+    >> "$(R RHOME)/etc/Rprofile.site"
 '
 
 # Dependency closure for the sanitize legs. Shared verbatim by both so their
@@ -98,7 +103,7 @@ run_sanitize() {
   # without it undefined behavior is a line of stderr the exit status ignores.
   if docker run --rm \
     -v "$repo_root:/pkg:ro" \
-    -v "pslr-rlib-asan:/rlib" \
+    -v "pslr-rlib-asan-${sanitize_version}:/rlib" \
     -e R_LIBS=/rlib \
     "rocker/r-ver:${sanitize_version}" \
     bash -c '
@@ -136,7 +141,7 @@ run_sanitize() {
   # code, so the two legs cannot share a library.
   if docker run --rm \
     -v "$repo_root:/pkg:ro" \
-    -v "pslr-rlib-valgrind:/rlib" \
+    -v "pslr-rlib-valgrind-${sanitize_version}:/rlib" \
     -e R_LIBS=/rlib \
     "rocker/r-ver:${sanitize_version}" \
     bash -c '
