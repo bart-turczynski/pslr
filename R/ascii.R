@@ -82,9 +82,9 @@ psl_native_to_utf8 <- function(x) {
 # and in a C session that changes it.
 #
 # The bytes are checked as they are, never after enc2utf8(): R 4.1 writes a byte
-# it cannot translate as "<ff>" (in a C session every R does, except on Windows),
-# so the result is always valid. substring() then stops on the text itself, and its error quotes
-# the rest of it (#24).
+# it cannot translate as "<ff>" (in a C session every R does, except on
+# Windows), so the result is always valid. substring() then stops on the text
+# itself, and its error quotes the rest of it (#24).
 #
 # R reads text marked Latin-1 as Windows-1252, where five bytes have no
 # character. Unmarked text is valid when it is UTF-8 or, in a session of
