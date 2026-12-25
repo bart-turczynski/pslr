@@ -141,14 +141,14 @@ psl_accept_body <- function(response, request_url) {
   size <- file.size(path)
   limit <- psl_max_source_bytes()
   if (length(size) != 1L || is.na(size)) {
-    unlink(path)
+    psl_unlink(path)
     stop(psl_refresh_validation_error(
       "Refresh failed: the downloaded body could not be read.",
       request_url = request_url
     ))
   }
   if (size > limit) {
-    unlink(path)
+    psl_unlink(path)
     stop(psl_refresh_response_limit_error(
       size,
       limit,
@@ -163,7 +163,7 @@ psl_accept_body <- function(response, request_url) {
     error = \(cnd) FALSE
   )
   if (!valid) {
-    unlink(path)
+    psl_unlink(path)
     stop(psl_refresh_validation_error(
       "Refresh refused: the downloaded list is not a valid Public Suffix List.",
       request_url = request_url

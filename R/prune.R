@@ -259,9 +259,7 @@ psl_prune_unlink <- function(path) {
   if (is.function(hook)) {
     hook(path)
   } else {
-    # No wildcard expansion: a cache directory named `a[1]` must not make this
-    # delete a file in `a1`.
-    unlink(path.expand(path), expand = FALSE)
+    psl_unlink(path)
   }
   invisible(!file.exists(path))
 }

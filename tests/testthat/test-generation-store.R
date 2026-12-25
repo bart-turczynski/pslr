@@ -312,3 +312,38 @@ test_that("a refused keep removes nothing and an infinite one keeps all", {
   expect_identical(psl_store_compact(dir, keep = Inf), character())
   expect_identical(psl_generation_numbers(dir), 1:4)
 })
+
+test_that("a cache folder named like a wildcard leaves its sibling alone", {
+  outer <- local_pslr_clean()
+  dir <- file.path(outer, "a[1]")
+  sibling <- file.path(outer, "a1")
+  dir.create(dir)
+  dir.create(sibling)
+  local_fake_transport(list(list(path = write_test_list())))
+  held <- \() psl_lock_path(c(psl_publish_lock_name, "other"))
+
+  # The sibling holds the same file names, and a lock another session holds.
+  withr::local_options(pslr.cache_dir = sibling)
+  for (i in seq_len(4L)) {
+    checksum <- psl_refresh(force = TRUE)$checksum
+  }
+  lapply(held(), dir.create)
+  before <- folder_state(sibling)
+
+  # Every kind of deletion a refresh makes: old records, damaged bytes, the
+  # staged download, its own locks and one left by a crash.
+  withr::local_options(pslr.cache_dir = dir, pslr.stream_keep = 2L)
+  for (i in seq_len(4L)) {
+    psl_refresh(force = TRUE)
+  }
+  writeLines("damaged", psl_snapshot_bytes_path(checksum))
+  dir.create(held()[[1L]])
+  Sys.setFileTime(held()[[1L]], Sys.time() - 3600)
+  psl_refresh(force = TRUE)
+
+  expect_identical(folder_state(sibling), before)
+  expect_identical(psl_generation_numbers(psl_selection_stream_dir()), 4:5)
+  expect_identical(psl_snapshot_integrity(checksum, verify = TRUE), "ok")
+  expect_length(list.files(psl_lock_dir()), 0L)
+  expect_length(list.files(dir, pattern = "part$", recursive = TRUE), 0L)
+})

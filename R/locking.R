@@ -193,7 +193,7 @@ psl_lock_dir_problem <- function() {
     }
   }
   probe <- tempfile("probe-", tmpdir = psl_lock_dir())
-  on.exit(unlink(probe, recursive = TRUE), add = TRUE)
+  on.exit(psl_unlink(probe, recursive = TRUE), add = TRUE)
   psl_dir_create_problem(probe)
 }
 
@@ -246,7 +246,7 @@ psl_lock_reclaim_stale <- function(path) {
   if (is.na(age) || age < psl_lock_stale_after()) {
     return(FALSE)
   }
-  unlink(path, recursive = TRUE)
+  psl_unlink(path, recursive = TRUE)
   !dir.exists(path)
 }
 
@@ -297,7 +297,7 @@ psl_lock_release <- function(lock) {
   if (!inherits(lock, "psl_lock")) {
     stop("`lock` must be a lock handle from psl_lock_acquire().", call. = FALSE)
   }
-  unlink(lock$path, recursive = TRUE)
+  psl_unlink(lock$path, recursive = TRUE)
   held <- psl_lock_state$held
   last <- utils::tail(which(held == lock$name), 1L)
   if (length(last)) {

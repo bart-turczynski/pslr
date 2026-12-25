@@ -499,7 +499,7 @@ psl_curl_transport <- function(request) {
 # aborted by the size ceiling is a response-limit failure, not a generic
 # transport one.
 psl_curl_failed <- function(cnd, request) {
-  unlink(request$destfile)
+  psl_unlink(request$destfile)
   reason <- psl_curl_reason(conditionMessage(cnd), class(cnd))
   if (identical(reason, "limit")) {
     stop(psl_refresh_response_limit_error(
@@ -523,7 +523,7 @@ psl_curl_response <- function(fetched, handle, request) {
   size <- file.size(request$destfile)
   size <- if (length(size) != 1L || is.na(size)) 0 else as.numeric(size)
   if (size > request$max_bytes) {
-    unlink(request$destfile)
+    psl_unlink(request$destfile)
     stop(psl_refresh_response_limit_error(
       size,
       request$max_bytes,
@@ -533,7 +533,7 @@ psl_curl_response <- function(fetched, handle, request) {
   # A `304` has no body by definition; libcurl still opened the staging file.
   has_body <- !identical(status, 304L)
   if (!has_body) {
-    unlink(request$destfile)
+    psl_unlink(request$destfile)
   }
   new_psl_transport_response(
     status = status,

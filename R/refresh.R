@@ -301,7 +301,7 @@ psl_refresh_result_of <- function(plan, activated) {
 psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
   psl_check_empty_dots(...)
   destfile <- psl_refresh_destfile()
-  on.exit(unlink(destfile), add = TRUE)
+  on.exit(psl_unlink(destfile), add = TRUE)
   plan <- psl_refresh_transition(
     request_url,
     destfile,

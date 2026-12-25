@@ -260,7 +260,7 @@ psl_stage_into_snapshots <- function(from) {
       call. = FALSE
     )
   }
-  unlink(from)
+  psl_unlink(from)
   staged
 }
 
@@ -296,10 +296,10 @@ psl_publish_snapshot_bytes <- function(path, checksum = NULL) {
   # unusable after one bad sector.
   if (file.exists(target)) {
     if (psl_verify_checksum(target, identity)) {
-      unlink(path)
+      psl_unlink(path)
       return(identity)
     }
-    unlink(target)
+    psl_unlink(target)
     if (file.exists(target)) {
       stop(
         sprintf("Could not replace the damaged list at %s", target),
@@ -308,7 +308,7 @@ psl_publish_snapshot_bytes <- function(path, checksum = NULL) {
     }
   }
   staged <- psl_stage_into_snapshots(path)
-  on.exit(unlink(staged), add = TRUE)
+  on.exit(psl_unlink(staged), add = TRUE)
   # Re-check under the lock: another holder may have published these exact
   # bytes while we staged them, and published bytes are never overwritten.
   if (!file.exists(target) && !file.rename(staged, target)) {
@@ -376,7 +376,7 @@ psl_publish_snapshot_descriptor <- function(
   )
   target <- psl_snapshot_descriptor_path(identity)
   tmp <- tempfile("tmp-", tmpdir = psl_snapshot_dir(), fileext = ".part")
-  on.exit(unlink(tmp), add = TRUE)
+  on.exit(psl_unlink(tmp), add = TRUE)
   psl_write_record(record, tmp)
   # What is still at `target` is damaged, or it would have been returned above.
   # The rename replaces it in one step.

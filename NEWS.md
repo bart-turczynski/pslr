@@ -12,6 +12,7 @@
 * `psl_refresh()` fails at once, with the reason, when the cache folder cannot be created (#13).
 * `psl_reminder()` refuses an `every` above the integer range with an error about `every` (#6).
 * `psl_refresh()` refuses a URL that is not valid UTF-8 with a `pslr_refresh_url_policy_error` (#7).
+* pslr no longer deletes files in another folder when the cache folder has `[`, `*` or `?` in its name (#22).
 
 # pslr 1.2.2
 
