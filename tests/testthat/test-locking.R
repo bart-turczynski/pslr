@@ -233,3 +233,217 @@ test_that("a lock released at the wrong moment is still only busy", {
   # The check cleans up after itself.
   expect_length(list.files(psl_lock_dir(), all.files = TRUE, no.. = TRUE), 0L)
 })
+
+# Make the lock of `name` look as if its holder had been suspended for an hour.
+age_lock <- function(name) {
+  Sys.setFileTime(psl_lock_path(name), Sys.time() - 3600)
+}
+
+# Run `lines` in a second R process, with this pslr and this cache.
+run_other_session <- function(lines) {
+  path <- getNamespaceInfo("pslr", "path")
+  load <- if (dir.exists(file.path(path, "Meta"))) {
+    sprintf("library(pslr, lib.loc = %s)", deparse(dirname(path)))
+  } else {
+    sprintf("pkgload::load_all(%s, quiet = TRUE)", deparse(path))
+  }
+  script <- withr::local_tempfile(fileext = ".R")
+  cache <- sprintf("options(pslr.cache_dir = %s)", deparse(psl_cache_dir()))
+  libs <- deparse1(.libPaths())
+  writeLines(c(sprintf(".libPaths(%s)", libs), cache, load, lines), script)
+  out <- system2(
+    file.path(R.home("bin"), "Rscript"),
+    shQuote(script),
+    stdout = TRUE,
+    stderr = TRUE
+  )
+  if (!is.null(attr(out, "status"))) {
+    stop(paste(out, collapse = "\n"))
+  }
+  out
+}
+
+test_that("a session that lost its lock publishes and releases nothing", {
+  local_pslr_clean()
+  url <- "https://example.test/list.dat"
+  newer <- write_test_list("net")
+  # The other session takes the lock over while this one waits for its answer,
+  # publishes a newer list, and is then at work a second time.
+  other <- c(
+    "options(pslr.transport = function(request) {",
+    sprintf("  file.copy(%s, request$destfile, TRUE)", deparse(newer)),
+    "  pslr:::new_psl_transport_response(",
+    "    status = 200L, headers = pslr:::psl_empty_headers(),",
+    "    effective_url = request$url, body_path = request$destfile,",
+    "    bytes_downloaded = as.integer(file.size(request$destfile))",
+    "  )",
+    "})",
+    sprintf("pslr::psl_refresh(%s)", deparse(url)),
+    sprintf(
+      "invisible(pslr:::psl_lock_acquire(pslr:::psl_source_lock_name(%s)))",
+      deparse(url)
+    )
+  )
+  local_fake_transport(list(list(path = write_test_list())))
+  scripted <- getOption("pslr.transport")
+  after <- new.env()
+  withr::local_options(pslr.transport = function(request) {
+    age_lock(psl_source_lock_name(url))
+    run_other_session(other)
+    after$files <- folder_state(psl_cache_dir())
+    scripted(request)
+  })
+
+  cnd <- expect_error(psl_refresh(url), class = "pslr_refresh_busy")
+  expect_s3_class(cnd, "pslr_lock_busy")
+  expect_match(conditionMessage(cnd), "no longer holds")
+  expect_identical(psl_cache_selection()$checksum, psl_source_checksum(newer))
+  # Not one file differs, so the lock of the other session is there as well.
+  expect_length(psl_lock_tokens(psl_lock_path(psl_source_lock_name(url))), 1L)
+  # The first row is the cache folder itself, where the download was staged.
+  expect_identical(folder_state(psl_cache_dir())[-1L, ], after$files[-1L, ])
+  expect_length(psl_locks_held(), 0L)
+})
+
+test_that("a lost publish lock stops the append and the deletion", {
+  local_pslr_clean()
+  checksum <- psl_with_publish_lock(
+    psl_publish_snapshot(write_test_list())
+  )$checksum
+  steal <- function(stage) {
+    unlink(psl_lock_path("publish"), recursive = TRUE)
+    dir.create(psl_lock_path("publish"))
+  }
+  withr::local_options(pslr.publish_interrupt = steal)
+  expect_error(
+    psl_with_publish_lock(psl_publish_selection(checksum)),
+    class = "pslr_lock_lost"
+  )
+  expect_identical(psl_cache_selection()$status, "empty")
+  # The lock of the other session, here one of an older pslr, is still there.
+  expect_true(dir.exists(psl_lock_path("publish")))
+  age_lock("publish")
+
+  withr::local_options(pslr.publish_interrupt = NULL)
+  cnd <- expect_error(
+    psl_with_publish_lock({
+      steal()
+      psl_prune_remove(checksum, character())
+    }),
+    class = "pslr_prune_partial_error"
+  )
+  expect_s3_class(cnd, "pslr_lock_busy")
+  expect_identical(psl_as_refresh_busy(cnd), cnd)
+  expect_identical(nrow(cnd$result), 0L)
+  expect_identical(psl_snapshot_integrity(checksum, verify = TRUE), "ok")
+})
+
+test_that("a number that another session published is never written over", {
+  # The other session publishes after the last check, right before the link.
+  dir <- withr::local_tempdir()
+  link <- psl_hard_link
+  for (links in c(TRUE, FALSE)) {
+    target <- file.path(dir, psl_generation_name(1L))
+    local_mocked_bindings(psl_hard_link = function(from, to) {
+      saveRDS("theirs", to)
+      links && link(from, to)
+    })
+    expect_error(
+      psl_store_append(dir, \(g) list(generation = g)),
+      "Could not publish generation 1"
+    )
+    expect_identical(readRDS(target), "theirs")
+    expect_identical(list.files(dir), basename(target))
+    file.remove(target)
+  }
+  # A file system without hard links.
+  local_mocked_bindings(psl_hard_link = \(from, to) FALSE)
+  psl_store_append(dir, \(g) list(generation = g))
+  expect_identical(list.files(dir), psl_generation_name(1L))
+})
+
+test_that("a lock lost right before the link is reported", {
+  dir <- withr::local_tempdir()
+  link <- psl_hard_link
+  lock <- new.env()
+  lock$lost <- FALSE
+  local_mocked_bindings(psl_hard_link = function(from, to) {
+    lock$lost <- TRUE
+    link(from, to)
+  })
+  expect_error(
+    psl_store_append(
+      dir,
+      \(g) list(generation = g),
+      guard = \() if (lock$lost) stop("lock lost")
+    ),
+    "lock lost"
+  )
+  expect_identical(list.files(dir), psl_generation_name(1L))
+})
+
+test_that("only the lock whose age was read is removed", {
+  local_lock_cache()
+  path <- psl_lock_path("publish")
+  replace_lock <- function() {
+    unlink(path, recursive = TRUE)
+    dir.create(path)
+    file.create(file.path(path, "token-other"))
+  }
+  dir.create(path, recursive = TRUE)
+  file.create(file.path(path, "token-gone"))
+  # Another session removes the stale lock too, and is faster.
+  local_mocked_bindings(psl_lock_age = function(path) {
+    replace_lock()
+    3600
+  })
+  expect_false(psl_lock_reclaim_stale(path))
+  expect_identical(list.files(path), "token-other")
+})
+
+test_that("the lock of an older pslr is respected, then taken over", {
+  # It holds `owner.rds` and no token.
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  saveRDS(list(pid = 1L), file.path(path, "owner.rds"))
+  expect_null(psl_lock_acquire("publish"))
+  expect_identical(list.files(path), "owner.rds")
+  age_lock("publish")
+  lock <- psl_lock_acquire("publish")
+  expect_s3_class(lock, "psl_lock")
+  expect_identical(psl_lock_tokens(path), lock$token)
+  psl_lock_release(lock)
+  expect_false(dir.exists(path))
+})
+
+test_that("a release leaves no lock behind when another token is there", {
+  local_lock_cache()
+  lock <- psl_lock_acquire("publish")
+  late <- file.path(lock$path, "token-late")
+  file.create(late)
+  psl_lock_release(lock)
+  expect_identical(list.files(lock$path), "token-late")
+  # What the late session does when it sees two tokens.
+  psl_lock_delete(late)
+  expect_true(psl_lock_delete_folder(lock$path))
+})
+
+test_that("two sessions in one lock folder do not both get the lock", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0, pslr.lock_try_create = \(p) TRUE)
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  file.create(file.path(path, "token-other"))
+  expect_null(psl_lock_acquire("publish"))
+  expect_identical(list.files(path), "token-other")
+  # The other one is an older pslr, which writes a note and no token.
+  file.rename(file.path(path, "token-other"), file.path(path, "owner.rds"))
+  expect_null(psl_lock_acquire("publish"))
+  expect_identical(list.files(path), "owner.rds")
+  # The folder is gone before the token is written.
+  unlink(path, recursive = TRUE)
+  expect_null(psl_lock_acquire("publish"))
+  expect_length(psl_locks_held(), 0L)
+})

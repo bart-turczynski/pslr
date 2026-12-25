@@ -25,6 +25,7 @@
 * No error quotes an address that may hold a login: a refused `user:password@host`, also as a host or a file path, is not shown (#25).
 * A cache record that names an address with a login counts as damaged (#25).
 * A host marked as Latin-1 text gets the answers of the same host in UTF-8, instead of `NA` (#26).
+* `psl_refresh()` and `psl_cache_prune()` stop with the busy error, instead of overwriting newer results, when another session took over while they were suspended (#23).
 
 # pslr 1.2.2
 

@@ -271,6 +271,13 @@ held from the state read through commit), which trades parallel requests to one
 endpoint for a simple non-regression guarantee. Different sources may download
 concurrently; only their short publication phases serialize.
 
+A lock older than 15 minutes may be taken over, and its first holder may only
+have been asleep. So the lock folder holds the holder's token, a file with a
+random name, which is checked before every publication and deletion, and
+deleting that file is the one way to remove the lock (`R/locking.R`). A
+generation gets its name by a hard link, which fails when another session took
+the number meanwhile (`psl_store_claim()`).
+
 Naming footgun worth remembering: `psl_cache_prune()` deletes snapshot files
 from the *disk* cache, while the internal `psl_cache_clear()` (`R/cache.R:96`)
 only resets an engine's *in-memory match-result* cache and deletes nothing.

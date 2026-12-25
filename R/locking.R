@@ -23,6 +23,29 @@
 # ownership: an artifact whose recorded mtime is older than the staleness
 # horizon may be reclaimed once, after which the ordinary exclusive create
 # decides the winner.
+#
+# A holder that was only suspended, by a sleeping laptop for example, cannot
+# know that its lock was reclaimed. So each holder puts a file with a random
+# name, its token, into the lock folder (#23):
+#
+#   * holding a lock means that the token is still there, which is checked
+#     before every publication and deletion (`psl_lock_assert_owned()`), except
+#     that a stream is trimmed below a number that only ever grows; and
+#   * a lock is only ever removed by deleting its token first. Only one session
+#     can succeed in that, and one that expected another token never does.
+#
+# A lock without a token belongs to pslr 1.2.2 or earlier, or to a session that
+# stopped between creating the folder and the token. It counts as held until it
+# is stale. An older pslr in turn sees a folder and respects it.
+#
+# What is left: a session suspended between its last check and the write or
+# deletion right after it, for longer than the staleness horizon. For a write,
+# `psl_store_claim()` catches that too when another session published in
+# between, but not when it only pruned; the session then reports a lost lock,
+# and the next refresh repairs the reference. A lock of an older pslr, which
+# writes no token, is not recognized in two short moments: before that pslr has
+# put its note into the folder, and between the check of a stale lock's age and
+# its removal.
 
 # ---------------------------------------------------------------------------
 # Seams
@@ -94,6 +117,8 @@ psl_lock_try_create <- function(path) {
 # Locks this process currently holds, most recently acquired last.
 psl_lock_state <- new.env(parent = emptyenv())
 psl_lock_state$held <- character()
+# Path of the token file of each held lock, by lock name.
+psl_lock_state$proof <- character()
 
 psl_locks_held <- function() psl_lock_state$held
 
@@ -127,7 +152,23 @@ psl_lock_guard_order <- function(name) {
   invisible(NULL)
 }
 
-# Assert that a publication step runs under the lock it requires.
+# Is the lock still the one this process took?
+psl_lock_is_owned <- function(name) {
+  psl_lock_is_held(name) && file.exists(psl_lock_state$proof[[name]])
+}
+
+# Stop when another session has taken over any lock this process holds.
+psl_lock_assert_owned <- function() {
+  for (name in psl_lock_state$held) {
+    if (!psl_lock_is_owned(name)) {
+      stop(psl_lock_lost_condition(name))
+    }
+  }
+  invisible(NULL)
+}
+
+# Assert that a publication step runs under the lock it requires, and that this
+# process still owns every lock it took.
 psl_lock_assert_held <- function(name, what) {
   if (!psl_lock_is_held(name)) {
     stop(
@@ -135,7 +176,7 @@ psl_lock_assert_held <- function(name, what) {
       call. = FALSE
     )
   }
-  invisible(NULL)
+  psl_lock_assert_owned()
 }
 
 # ---------------------------------------------------------------------------
@@ -155,6 +196,23 @@ psl_lock_busy_condition <- function(name, timeout) {
     lock = name,
     timeout = timeout,
     class = c("pslr_lock_busy", "pslr_busy_error")
+  )
+}
+
+# A lock that another session took over while this one held it. Also busy: the
+# other session is, or was, working on the same thing, and a retry helps.
+psl_lock_lost_condition <- function(name) {
+  errorCondition(
+    sprintf(
+      paste0(
+        "This session no longer holds the \"%s\" lock: it was suspended or ",
+        "took too long, and another session may have taken over. Try again."
+      ),
+      name
+    ),
+    lock = name,
+    timeout = NA_real_,
+    class = c("pslr_lock_lost", "pslr_lock_busy", "pslr_busy_error")
   )
 }
 
@@ -194,7 +252,14 @@ psl_lock_dir_problem <- function() {
   }
   probe <- tempfile("probe-", tmpdir = psl_lock_dir())
   on.exit(psl_unlink(probe, recursive = TRUE), add = TRUE)
-  psl_dir_create_problem(probe)
+  problem <- psl_dir_create_problem(probe)
+  if (!is.null(problem)) {
+    return(problem)
+  }
+  tryCatch(
+    if (!file.create(file.path(probe, "file"))) "a file cannot be created",
+    warning = conditionMessage
+  )
 }
 
 # Fail at once, with the real reason, when waiting for a lock cannot help.
@@ -217,15 +282,86 @@ psl_lock_require_dir <- function() {
 # Acquire and release
 # ---------------------------------------------------------------------------
 
-# Record who took a lock, for diagnostics and staleness. The file is advisory
-# information only -- nothing trusts it to prove ownership.
+# A file name no other session uses. `tempfile()` leaves the random numbers of
+# the user's session alone, and the rest tells computers apart that share a
+# cache folder.
+psl_lock_new_token <- function() {
+  id <- list(Sys.info()[["nodename"]], Sys.getpid(), Sys.time(), tempfile())
+  paste0("token-", digest::digest(id, algo = "md5"))
+}
+
+# The tokens in a lock folder: one, or none in the cases named at the top.
+psl_lock_tokens <- function(path) list.files(path, pattern = "^token-")
+
+# Put this session's token into the folder it just created. Returns the token,
+# or NULL when the lock is not ours after all: another session can have replaced
+# the folder since, because it was still removing an older lock of this name or
+# because this one was suspended right here. Then the folder holds another
+# token, unless ours was first, or the note of an older pslr. So at most one
+# session stays.
+psl_lock_sign <- function(path) {
+  file <- file.path(path, psl_lock_new_token())
+  signed <- suppressWarnings(file.create(file))
+  ours <- identical(psl_lock_tokens(path), basename(file)) &&
+    !file.exists(file.path(path, psl_lock_note))
+  if (signed && ours) {
+    return(basename(file))
+  }
+  if (signed) {
+    psl_lock_delete(file)
+  }
+  psl_lock_delete_folder(path)
+  NULL
+}
+
+# Remove the lock folder that was signed with `tokens`, and no other. Returns
+# TRUE when it is gone.
+#
+# Deleting the token comes last but one, so that all that follows it is deleting
+# an empty folder, which fails when another session has put anything in it. What
+# is deleted before it is a note that a lock with a token does not depend on.
+psl_lock_remove <- function(path, tokens) {
+  present <- list.files(path, all.files = TRUE, no.. = TRUE)
+  if (!all(tokens %in% present)) {
+    return(FALSE)
+  }
+  for (entry in present[!startsWith(present, "token-")]) {
+    psl_unlink(file.path(path, entry), recursive = TRUE)
+  }
+  for (token in tokens) {
+    if (!psl_lock_delete(file.path(path, token))) {
+      return(FALSE)
+    }
+  }
+  psl_lock_delete_folder(path)
+}
+
+# Delete a lock folder if it is empty. Returns TRUE when it is gone.
+psl_lock_delete_folder <- function(path) {
+  psl_lock_delete(path)
+  # The call above deletes no folder on Windows, where only this check is left.
+  if (.Platform$OS.type == "windows" && !length(list.files(path))) {
+    psl_unlink(path, recursive = TRUE)
+  }
+  !dir.exists(path)
+}
+
+# Delete one file or empty folder. TRUE for the one session that did it.
+psl_lock_delete <- function(path) suppressWarnings(file.remove(path))
+
+# Name of the note about the holder. Older pslr versions write it too, right
+# after they create the folder.
+psl_lock_note <- "owner.rds"
+
+# Record who took a lock, for diagnostics. The file is advisory information only
+# -- nothing trusts it to prove ownership.
 psl_lock_stamp <- function(path) {
   info <- list(
     pid = Sys.getpid(),
     acquired_at = psl_format_time(psl_now()),
     host = Sys.info()[["nodename"]]
   )
-  tryCatch(saveRDS(info, file.path(path, "owner.rds")), error = \(e) NULL)
+  tryCatch(saveRDS(info, file.path(path, psl_lock_note)), error = \(e) NULL)
   invisible(info)
 }
 
@@ -242,12 +378,26 @@ psl_lock_age <- function(path) {
 # when something was removed, so the caller retries the ordinary exclusive
 # create rather than assuming it now owns the lock.
 psl_lock_reclaim_stale <- function(path) {
+  # Before the age: a lock that is replaced after this has another token, and
+  # one that was replaced before it is not old.
+  tokens <- psl_lock_tokens(path)
   age <- psl_lock_age(path)
   if (is.na(age) || age < psl_lock_stale_after()) {
     return(FALSE)
   }
-  psl_unlink(path, recursive = TRUE)
-  !dir.exists(path)
+  psl_lock_remove(path, tokens)
+}
+
+# Create and sign one lock folder. Returns the lock handle, or NULL.
+psl_lock_try_take <- function(name, path) {
+  token <- if (psl_lock_try_create(path)) psl_lock_sign(path)
+  if (is.null(token)) {
+    return(NULL)
+  }
+  psl_lock_state$held <- c(psl_lock_state$held, name)
+  psl_lock_state$proof[[name]] <- file.path(path, token)
+  psl_lock_stamp(path)
+  structure(list(name = name, path = path, token = token), class = "psl_lock")
 }
 
 # Acquire one lock with a bounded wait.
@@ -265,13 +415,9 @@ psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
   deadline <- as.numeric(psl_now()) + as.numeric(timeout)
   reclaimed <- FALSE
   repeat {
-    if (psl_lock_try_create(path)) {
-      psl_lock_state$held <- c(psl_lock_state$held, name)
-      psl_lock_stamp(path)
-      return(structure(
-        list(name = name, path = path),
-        class = "psl_lock"
-      ))
+    lock <- psl_lock_try_take(name, path)
+    if (!is.null(lock)) {
+      return(lock)
     }
     if (!reclaimed || !file.exists(path)) {
       psl_lock_require_dir()
@@ -289,15 +435,13 @@ psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
   }
 }
 
-# Release a lock this process holds. Releasing is best effort on the artifact
-# -- a lock whose directory was already removed by a stale-lock reclaim is
-# still dropped from the in-process registry, so the registry never outlives
-# the artifact.
+# Release a lock this process holds. A lock that another session took over is
+# only dropped from the in-process registry: the folder is not ours any more.
 psl_lock_release <- function(lock) {
   if (!inherits(lock, "psl_lock")) {
     stop("`lock` must be a lock handle from psl_lock_acquire().", call. = FALSE)
   }
-  psl_unlink(lock$path, recursive = TRUE)
+  psl_lock_remove(lock$path, lock$token)
   held <- psl_lock_state$held
   last <- utils::tail(which(held == lock$name), 1L)
   if (length(last)) {

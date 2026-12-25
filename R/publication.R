@@ -231,7 +231,7 @@ psl_refuse_newer_cache <- function(request_url) {
 # Append one generation and compact the stream behind it.
 psl_publish_append <- function(dir, build, validate) {
   psl_refuse_newer_format(psl_store_read(dir, validate))
-  path <- psl_store_append(dir, build, validate)
+  path <- psl_store_append(dir, build, validate, guard = psl_lock_assert_owned)
   psl_store_compact(dir, keep = psl_stream_keep(), validate = validate)
   path
 }
@@ -294,6 +294,7 @@ psl_publish_snapshot_bytes <- function(path, checksum = NULL) {
       psl_unlink(path)
       return(identity)
     }
+    psl_lock_assert_owned()
     psl_unlink(target)
     if (file.exists(target)) {
       stop(
@@ -375,6 +376,7 @@ psl_publish_snapshot_descriptor <- function(
   psl_write_record(record, tmp)
   # What is still at `target` is damaged, or it would have been returned above.
   # The rename replaces it in one step.
+  psl_lock_assert_owned()
   if (!file.rename(tmp, target)) {
     stop(
       sprintf("Could not publish snapshot descriptor to %s", target),

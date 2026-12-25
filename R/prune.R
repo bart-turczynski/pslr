@@ -101,20 +101,29 @@ psl_prune_result <- function(rows) {
 # A prune that removed some but not all of what it selected. Rooted in the
 # existing refresh-error family -- publication is the family that owns writes
 # to the shared store -- and carries the result frame of what DID go away, so a
-# caller can see exactly how far the operation got.
-psl_prune_partial_error <- function(removed, failed) {
+# caller can see exactly how far the operation got. `lost` says that it stopped
+# because another session took over the lock, which is a busy error as well.
+psl_prune_partial_error <- function(removed, failed, lost = FALSE) {
   condition <- psl_refresh_error(
     sprintf(
-      paste0(
-        "Pruned %d item(s), but %d could not be removed: %s. ",
-        "The cache is still consistent; every remaining file is either ",
-        "referenced or a leftover you can remove by hand."
-      ),
+      "Pruned %d item(s), but %d could not be removed: %s. %s",
       nrow(removed),
       length(failed),
-      toString(failed)
+      toString(failed),
+      if (lost) {
+        "Another session took over the cache meanwhile. Try again."
+      } else {
+        paste(
+          "The cache is still consistent; every remaining file is either",
+          "referenced or a leftover you can remove by hand."
+        )
+      }
     ),
-    c("pslr_prune_partial_error", "pslr_refresh_publication_error")
+    c(
+      "pslr_prune_partial_error",
+      "pslr_refresh_publication_error",
+      if (lost) c("pslr_refresh_busy", "pslr_lock_busy", "pslr_busy_error")
+    )
   )
   condition$result <- removed
   condition$failed <- failed
@@ -239,8 +248,12 @@ psl_prune_selection_verifies <- function() {
 
 # Deterministic deletion seam. Tests install a hook that refuses to remove a
 # named file, so the partial-deletion error can be asserted without depending
-# on file-system permissions.
+# on file-system permissions. Nothing is deleted once another session has taken
+# over the publish lock, because it may have published a reference to the file.
 psl_prune_unlink <- function(path) {
+  if (!psl_lock_is_owned(psl_publish_lock_name)) {
+    return(invisible(FALSE))
+  }
   hook <- getOption("pslr.prune_unlink", NULL)
   if (is.function(hook)) {
     hook(path)
@@ -308,7 +321,8 @@ psl_prune_remove <- function(collectable, leftovers) {
   incomplete <- !vapply(outcomes, \(o) o$complete, logical(1L))
   failed <- c(collectable, leftovers)[incomplete]
   if (length(failed)) {
-    stop(psl_prune_partial_error(removed, failed))
+    lost <- !psl_lock_is_owned(psl_publish_lock_name)
+    stop(psl_prune_partial_error(removed, failed, lost))
   }
   removed
 }
@@ -338,6 +352,7 @@ psl_prune_locked <- function(keep) {
     leftovers <- character()
   }
   leftovers <- leftovers[!psl_prune_in_use(leftovers, published)]
+  psl_lock_assert_owned()
   psl_prune_remove(
     psl_prune_collectable(setdiff(published, protected), keep),
     leftovers
@@ -412,7 +427,9 @@ psl_prune_locked <- function(keep) {
 #'   including when there is no cache at all. A prune that removes only part of
 #'   what it selected signals an error
 #'   of class `pslr_prune_partial_error` whose `result` field is this same
-#'   frame, describing what was removed before the failure.
+#'   frame, describing what was removed before the failure. When another process
+#'   is changing the cache, or took over while this one was suspended, the error
+#'   is a `pslr_refresh_busy`; try again.
 #' @seealso [psl_snapshots()], which lists what a prune would consider;
 #'   [psl_refresh()], which publishes the snapshots this reclaims; [psl_use()].
 #' @examples
