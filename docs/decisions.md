@@ -449,8 +449,8 @@ in [architecture.md](./architecture.md) ("The freshness subsystem").
 **Consequences.** Breaking: `psl_outdated()` is gone with no deprecation shim,
 because a shim would have to keep making the claim the redesign exists to stop
 making. `psl_refresh()`'s `activate` and `force` are named-only (D4 still holds:
-one explicit network path), and the v1 cache schema is superseded, migrated
-lazily by the first explicit mutator and never deleted.
+one explicit network path), and the cache schema of 1.1.1 and earlier is
+superseded. It was migrated by the first explicit mutator until D22 ended that.
 
 Costs accepted: more public surface (four freshness functions where there was
 one), more persisted state (snapshot store, per-source generations, selections,
@@ -547,3 +547,28 @@ supported platform inside `[4.0.0, 4.1.0)`, not a preference — and any reopeni
 must budget for `|>` too, since the two rules imply the same floor. Ref:
 [r-conventions.md](./r-conventions.md) §Code style; `DESCRIPTION` `Depends:`.
 Status: **accepted** (3–1; the dissent is recorded above).
+
+---
+
+## D22 — The cache format of pslr 1.1.1 and earlier is no longer read
+
+**Decision.** Since 1.3.0 pslr neither reads nor migrates the cache that 1.1.1
+and earlier wrote (`current.rds` plus `psl-<hex>.dat`), and it verifies no MD5
+checksum. When such a cache is all there is, `psl_use("cache")` and
+`psl_diff("cache")` fail with a message that says so, and `psl_status("cache")`
+is `missing` with the same message. The marker is checked for existence only and
+never opened. `psl_cache_prune()` deletes the old files, but only when every
+record stream can be read and the selected snapshot verifies.
+
+**Context.** Activation, migration and status each read the old format with
+their own checks and disagreed about the same damage. An MD5 identity also could
+never equal a SHA-256 one, so status reported an update for identical bytes. A
+cache is a copy: one `psl_refresh()` replaces it.
+
+**Consequences.** Breaking for a user who upgrades from 1.1.1 and works offline:
+the bundled list still answers every query, but the old cached list is not
+available. Pruning is the one place where pslr deletes files a different version
+wrote, so it matches exact names (32 or 64 lowercase hex digits), looks only
+directly in the cache folder, takes regular files only, and lists every file it
+removed. Ref: `R/refresh.R`, `R/prune.R`; PRD §7.4. Status: **accepted**
+(2026-12-25, #9).

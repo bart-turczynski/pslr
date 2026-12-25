@@ -22,90 +22,38 @@ psl_cache_dir <- function() {
   getOption("pslr.cache_dir", tools::R_user_dir("pslr", "cache"))
 }
 
-# Path of the single legacy (v1) commit marker that named the active cache
-# snapshot. Nothing writes it any more -- publication is append-only generations
-# -- but migration, pruning, and the legacy activation fallback still read it.
-psl_cache_marker <- function() file.path(psl_cache_dir(), "current.rds")
+# The commit marker pslr 1.1.1 and earlier wrote. This version neither reads nor
+# writes that cache format (decisions.md D22): the marker's presence only tells
+# a user what happened to their old cache, and pruning removes it.
+psl_old_cache_marker <- function() file.path(psl_cache_dir(), "current.rds")
 
-# The snapshot file a v1 marker names, always inside the cache directory: v1
-# recorded a bare file name, and `basename()` keeps a hand-edited `dat_file`
-# such as `../psl-x.dat` or `sub/psl-x.dat` from reaching outside it. The one
-# path rule activation, migration and status share (PSLR-ivmwmoex). A base name
-# that names no file -- `""` from `/`, or `.` and `..` -- is `NA`: it would
-# resolve to the cache directory or its parent.
-psl_legacy_dat_path <- function(current) {
-  name <- basename(current$dat_file)
-  if (name %in% c("", ".", "..")) {
-    return(NA_character_)
+# What to say when there is no cache selection but an older pslr left a cache
+# here, or `NULL` when it did not. Only the marker's existence is checked: it is
+# never opened, so whatever state it is in cannot matter.
+psl_old_cache_message <- function() {
+  if (!file.exists(psl_old_cache_marker())) {
+    return(NULL)
   }
-  file.path(psl_cache_dir(), name)
+  sprintf(
+    paste0(
+      "An older pslr left a cache in %s that this version no longer reads. ",
+      "Run psl_refresh() to download a current list."
+    ),
+    psl_cache_dir()
+  )
 }
 
-# Is a v1 snapshot file there to read? Only a regular file counts: a folder
-# named by the marker is missing bytes, not something to hash or parse. The
-# one presence test activation, migration and status share (PSLR-ivmwmoex).
-psl_legacy_dat_present <- function(path) {
-  !is.na(path) && utils::file_test("-f", path)
-}
-
-# Source checksum with an algorithm prefix (PRD s7.4). SHA-256 is the sole
-# identity for newly recorded bytes -- `digest` is a hard dependency, so there
-# is no MD5-writing fallback and no way to mint a new MD5 identity. The prefix
-# still names the algorithm, because legacy caches recorded MD5.
+# Source checksum with an algorithm prefix (PRD s7.4). SHA-256 is the only
+# algorithm pslr records or verifies.
 psl_source_checksum <- function(path) {
   paste0("sha256:", psl_sha256_file(path))
 }
 
-# Compute one specific checksum algorithm for algorithm-directed verification.
-# Unlike `psl_source_checksum()` -- which always RECORDS SHA-256 -- this
-# reproduces the exact algorithm a checksum was recorded with, so verification
-# compares like with like. MD5 stays supported for verification only: a cache
-# published by an older pslr recorded an MD5 identity and must keep verifying
-# against it until migration re-identifies it by SHA-256.
-psl_checksum <- function(path, algorithm) {
-  if (identical(algorithm, "sha256")) {
-    paste0("sha256:", psl_sha256_file(path))
-  } else if (identical(algorithm, "md5")) {
-    paste0("md5:", unname(tools::md5sum(path)))
-  } else {
-    stop(
-      sprintf("unsupported checksum algorithm: %s", algorithm),
-      call. = FALSE
-    )
-  }
-}
-
-# Check a file against a recorded, algorithm-prefixed checksum: `"ok"`,
-# `"checksum_mismatch"`, or `"checksum_unreadable"` when the recorded value is
-# not one pslr can verify, so nothing was hashed or compared (PSLR-izeypfus).
-# Recomputes the SAME algorithm named by the prefix, so a match/mismatch
-# reflects genuine content -- a legacy MD5-recorded cache verifies against MD5,
-# while every newly recorded identity verifies against SHA-256. The recorded
-# value is read once, with psl_parse_checksum(), the one prefix parser, so a
-# mixed-case spelling verifies against its canonical form (PSLR-nffupurr).
-psl_checksum_fault <- function(path, recorded) {
-  parsed <- psl_parse_checksum(recorded)
-  if (is.null(parsed)) {
-    return("checksum_unreadable")
-  }
-  actual <- psl_checksum(path, parsed$algorithm)
-  if (identical(actual, paste0(parsed$algorithm, ":", parsed$hex))) {
-    "ok"
-  } else {
-    "checksum_mismatch"
-  }
-}
-
-# Do these bytes match a checksum the caller already knows pslr can verify (a
-# canonical identity, or one checked by psl_valid_sha256_ref())? An unreadable
-# value is a caller bug, and errors rather than reading as a mismatch; a
-# recorded value of unknown shape goes through psl_checksum_fault() instead.
+# Do these bytes match a checksum? `expected` is an identity the caller already
+# validated, so a value that is not one is a caller bug, and errors rather than
+# reading as a mismatch.
 psl_verify_checksum <- function(path, expected) {
-  fault <- psl_checksum_fault(path, expected)
-  if (identical(fault, "checksum_unreadable")) {
-    stop("`expected` is not a checksum pslr can verify.", call. = FALSE)
-  }
-  identical(fault, "ok")
+  identical(psl_source_checksum(path), psl_checksum_id(expected))
 }
 
 # Validate, parse, and index a PSL source file under the runtime normalizer.
@@ -143,91 +91,12 @@ psl_load_source <- function(path, what = "list") {
   rules
 }
 
-psl_cache_meta <- function(dat, current) {
-  psl_meta(
-    source = "cache",
-    path = dat,
-    retrieved_at = current$meta$retrieved_at,
-    size = current$meta$size,
-    checksum = psl_canonical_checksum(current$meta$checksum)
+# Refuse a cache that cannot be trusted, naming the specific fault.
+psl_cache_corrupt <- function(detail) {
+  stop(
+    sprintf("PSL cache is corrupt: %s. Run psl_refresh(force = TRUE).", detail),
+    call. = FALSE
   )
-}
-
-# Build the snapshot descriptor for a validated cached source: read and validate
-# the cached `.dat`, pair it with the marker-derived metadata. The shared loader
-# behind both cache-activation paths.
-psl_load_cached_snapshot <- function(dat, current) {
-  new_psl_snapshot(psl_load_source(dat, "cache"), psl_cache_meta(dat, current))
-}
-
-# Handle a corrupt commit marker per `on_corrupt`: "error" raises the pslr
-# cache-corruption error (base `stop(call. = FALSE)`, with remediation) used by
-# activation paths; "null" treats the marker as no cache so a forced refresh can
-# overwrite it. `detail` names the specific fault.
-psl_cache_corrupt <- function(on_corrupt, detail) {
-  if (identical(on_corrupt, "error")) {
-    stop(
-      sprintf(
-        "PSL cache is corrupt: %s. Run psl_refresh(force = TRUE).",
-        detail
-      ),
-      call. = FALSE
-    )
-  }
-  NULL
-}
-
-# A well-formed commit marker deserializes to a list naming an existing source
-# file (`dat_file`) plus a `meta` list carrying the identity fields the cache
-# reader consumes unchecked (`checksum`, `retrieved_at`, `size`). A readable but
-# structurally wrong marker -- missing `dat_file`, a short/absent `meta`, wrong
-# types -- would otherwise pass silently and turn into NULL `$` reads
-# downstream; validating here turns those into a clean corruption error. The
-# `manifest_version` field is intentionally not required: markers written by
-# earlier pslr releases omit it and stay valid.
-valid_psl_manifest <- function(x) {
-  is_scalar_string <- function(s) {
-    is.character(s) && length(s) == 1L && !is.na(s) && nzchar(s)
-  }
-  is_scalar_of <- function(v, pred) pred(v) && length(v) == 1L
-  if (!is.list(x) || !is.list(x$meta)) {
-    return(FALSE)
-  }
-  # Each field must be present with the right scalar shape; `all()` keeps the
-  # per-field checks flat rather than one long `&&` chain.
-  all(
-    is_scalar_string(x$dat_file),
-    is_scalar_string(x$meta$checksum),
-    is_scalar_of(x$meta$retrieved_at, is.character),
-    is_scalar_of(x$meta$size, is.numeric)
-  )
-}
-
-# Read the cache commit marker, or NULL when no cache has been published.
-# A marker that exists but cannot be deserialized (corrupt/truncated bytes) or
-# that deserializes to a structurally malformed manifest is handled per
-# `on_corrupt`: "null" treats it as no cache (so a forced refresh overwrites it
-# instead of leaking a raw readRDS error or a later NULL `$` read), while
-# "error" raises a pslr cache-corruption error with remediation for activation
-# paths. Both faults funnel through the one `on_corrupt` handler.
-psl_cache_current <- function(on_corrupt = c("null", "error")) {
-  on_corrupt <- match.arg(on_corrupt)
-  marker <- psl_cache_marker()
-  if (!file.exists(marker)) {
-    return(NULL)
-  }
-  # Distinct by-reference sentinel: a real marker never deserializes to it, so
-  # `identical()` tells an unreadable marker apart from a merely malformed one
-  # without a `<<-` flag out of the error handler.
-  unreadable <- new.env()
-  manifest <- tryCatch(readRDS(marker), error = function(e) unreadable)
-  if (identical(manifest, unreadable)) {
-    return(psl_cache_corrupt(on_corrupt, "marker metadata is unreadable"))
-  }
-  if (!valid_psl_manifest(manifest)) {
-    return(psl_cache_corrupt(on_corrupt, "marker metadata is malformed"))
-  }
-  manifest
 }
 
 # ---------------------------------------------------------------------------
@@ -241,7 +110,7 @@ psl_cache_current <- function(on_corrupt = c("null", "error")) {
 #      the commit, INCLUDING the network time -- that is what serializes
 #      same-source refreshes and stops an older concurrent response from
 #      overwriting newer state;
-#   2. migrate any legacy v1 cache, then read the current source state;
+#   2. read the current source state;
 #   3. run the transition machine, which decides the outcome and validates any
 #      response body before it is referenced;
 #   4. build the complete candidate engine when `activate = TRUE`, BEFORE the
@@ -397,7 +266,6 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
 # Everything that happens while the source lock is held.
 psl_refresh_locked <- function(request_url, ..., now, force, activate) {
   psl_check_empty_dots(...)
-  psl_migrate_legacy_cache(quiet = TRUE)
   state <- psl_current_source_state(request_url)
   withCallingHandlers(
     psl_refresh_commit(
@@ -524,8 +392,7 @@ psl_refresh <- function(
 }
 
 # Build the snapshot named by the highest valid cache-selection generation.
-# Returns NULL when no selection exists, so the caller can fall back to a legacy
-# v1 cache that has not been migrated yet; a selection that exists but does not
+# Returns NULL when no selection exists; a selection that exists but does not
 # resolve is corruption and is reported with remediation rather than skipped.
 # Pure: reads local state and builds the snapshot without touching session
 # state, so `psl_diff()` can resolve `"cache"` without activating it.
@@ -536,15 +403,12 @@ psl_selected_cache_snapshot <- function() {
   }
   integrity <- psl_snapshot_integrity(checksum, verify = TRUE)
   if (!identical(integrity, "ok")) {
-    psl_cache_corrupt(
-      "error",
-      switch(
-        integrity,
-        missing = "source file is missing",
-        checksum_mismatch = "checksum mismatch",
-        "snapshot metadata is unreadable"
-      )
-    )
+    psl_cache_corrupt(switch(
+      integrity,
+      missing = "source file is missing",
+      checksum_mismatch = "checksum mismatch",
+      "snapshot metadata is unreadable"
+    ))
   }
   descriptor <- psl_read_snapshot_descriptor(checksum)
   path <- psl_snapshot_bytes_path(checksum)
@@ -558,47 +422,25 @@ psl_selected_cache_snapshot <- function() {
   new_psl_snapshot(psl_load_source(path, "cache"), meta)
 }
 
-# Build the snapshot a legacy (v1) commit marker names, for a cache that has not
-# been migrated to v2 generations yet. Errors -- with remediation -- when there
-# is no marker at all or the bytes it names are absent or do not verify.
-psl_legacy_cache_snapshot <- function() {
-  current <- psl_cache_current(on_corrupt = "error")
-  if (is.null(current)) {
-    stop(
-      "No validated PSL cache found. Run psl_refresh(activate = TRUE) ",
-      "first, or use psl_use(\"bundled\").",
-      call. = FALSE
-    )
-  }
-  dat <- psl_legacy_dat_path(current)
-  if (!psl_legacy_dat_present(dat)) {
-    psl_cache_corrupt("error", psl_legacy_bytes_missing)
-  }
-  fault <- psl_checksum_fault(dat, current$meta$checksum)
-  if (!identical(fault, "ok")) {
-    psl_cache_corrupt(
-      "error",
-      switch(
-        fault,
-        checksum_unreadable = psl_checksum_unreadable,
-        checksum_mismatch = "checksum mismatch",
-        fault
-      )
-    )
-  }
-  psl_load_cached_snapshot(dat, current)
-}
-
-# The snapshot `psl_use("cache")` resolves to: the v2 cache selection when there
-# is one, otherwise the legacy v1 marker. Pure, offline, and shared with
-# `psl_diff()`.
+# The snapshot `psl_use("cache")` resolves to: the one the cache selection
+# names. Errors -- with remediation -- when there is no selection, saying so
+# when the reason is a cache only an older pslr could read. Pure, offline, and
+# shared with `psl_diff()`.
 # @noRd
 cache_snapshot <- function() {
   selected <- psl_selected_cache_snapshot()
   if (!is.null(selected)) {
     return(selected)
   }
-  psl_legacy_cache_snapshot()
+  old_cache <- psl_old_cache_message()
+  if (!is.null(old_cache)) {
+    stop(old_cache, call. = FALSE)
+  }
+  stop(
+    "No validated PSL cache found. Run psl_refresh(activate = TRUE) ",
+    "first, or use psl_use(\"bundled\").",
+    call. = FALSE
+  )
 }
 
 psl_activate_cache <- function() {

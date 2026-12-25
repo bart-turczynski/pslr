@@ -448,7 +448,8 @@ psl_cache_prune(keep = 1L)
 
 - `"bundled"` loads the package snapshot;
 - `"cache"` loads the latest successfully validated user-cache snapshot and
-  errors with remediation text if none exists;
+  errors with remediation text if none exists. A cache pslr 1.1.1 or earlier
+  left is not read; when it is all there is, the error says so;
 - `"path"` requires one readable, PSL-format UTF-8 file;
 - requires `path` only for `"path"` and rejects it otherwise;
 - validates before changing session state;
@@ -499,7 +500,10 @@ The compiled external pointer does not serialize across R sessions or workers.
 `psl_cache_prune()` removes content-addressed snapshots from the user cache that
 nothing still references. It always retains the selected cache snapshot, every
 snapshot any source record names, the snapshot active in the calling session,
-and the `keep` most recently first-retrieved snapshots beyond those. It runs
+and the `keep` most recently first-retrieved snapshots beyond those. It also
+deletes the files pslr 1.1.1 and earlier left directly in the cache folder
+(`current.rds` and `psl-<hex>.dat`), but only when the selected cache snapshot
+verifies; `keep` does not apply to them. It runs
 under the publication lock, removes only complete bytes/descriptor pairs,
 collects nothing at all when any source or selection stream is unreadable, and
 never touches the reminder preference. It does not change the active engine or
@@ -522,7 +526,7 @@ validated `200` or a usable `304` may *establish* remote freshness.
 
 `psl_status()`:
 
-- makes no network request, writes nothing, and performs no cache migration;
+- makes no network request and writes nothing;
 - returns a one-row `data.frame` of class `psl_status` with stable columns
   `state`, `snapshot`, `source_kind`, `request_url`, `checksum`,
   `source_checksum`, `content_date`, `retrieved_at`, `checked_at`,
@@ -801,7 +805,7 @@ Version 1 is releasable only when all criteria below pass.
   printing; ETag precedence, rotation, and weak forms; `Last-Modified` and
   no-validator fallbacks; redirect scoping; header sanitization; `Age` and
   `max-age` parsing; timeouts and size limits; `304` repair; identical bodies;
-  source isolation; clock skew; reminders; v1 migration; lock contention;
+  source isolation; clock skew; reminders; lock contention;
   cross-source publication; snapshot inventory; and pruning invariants.
 - Cache and custom-path activation tests prove that each source is indexed
   under the runtime normalizer and never reuses the bundled generated index.

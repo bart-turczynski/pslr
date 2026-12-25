@@ -87,29 +87,38 @@ request_count <- function(state) length(state$requests)
 # Headers actually sent with request `n`, as a named character vector.
 request_headers <- function(state, n = 1L) state$requests[[n]]$headers
 
-# Seed a v1 (pre-freshness) cache: a content-addressed `psl-<hex>.dat` plus the
-# `current.rds` commit marker naming it. Returns the marker's `dat_file` name.
-# `spell` rewrites the checksum the marker records, for a marker that spells
-# it differently from what pslr writes (PSLR-nffupurr).
-seed_legacy_cache <- function(dir, src = bundled_dat_path(), spell = identity) {
-  checksum <- psl_source_checksum(src)
-  dat_file <- paste0("psl-", sub("^sha256:", "", checksum), ".dat")
-  dat <- file.path(dir, dat_file)
-  file.copy(src, dat, overwrite = TRUE)
-  saveRDS(
-    list(
-      dat_file = dat_file,
-      meta = psl_meta(
-        source = "cache",
-        path = dat,
-        retrieved_at = format(Sys.time(), tz = "UTC", usetz = TRUE),
-        size = as.integer(file.size(dat)),
-        checksum = spell(checksum)
-      )
-    ),
-    file.path(dir, "current.rds")
+# Leave a cache as pslr 1.1.1 and earlier wrote it: a content-addressed
+# `psl-<hex>.dat` plus the `current.rds` commit marker naming it. Returns both
+# paths. The marker holds bytes no reader accepts, so a test fails if pslr
+# ever opens it.
+seed_old_cache <- function(dir, src = bundled_dat_path()) {
+  dat <- file.path(
+    dir,
+    sub("^sha256:(.*)$", "psl-\\1.dat", psl_source_checksum(src))
   )
-  dat_file
+  file.copy(src, dat, overwrite = TRUE)
+  marker <- file.path(dir, "current.rds")
+  writeLines("never opened", marker)
+  c(marker = marker, dat = dat)
+}
+
+# Every path under `dir`, folders and hidden files included, with its type,
+# size, modification time and content. Two equal results mean nothing in the
+# folder changed.
+folder_state <- function(dir) {
+  paths <- sort(
+    list.files(dir, recursive = TRUE, all.files = TRUE, include.dirs = TRUE),
+    method = "radix"
+  )
+  info <- file.info(file.path(dir, paths), extra_cols = FALSE)
+  data.frame(
+    path = paths,
+    isdir = info$isdir,
+    size = ifelse(info$isdir, NA, info$size),
+    mtime = as.numeric(info$mtime),
+    md5 = unname(tools::md5sum(file.path(dir, paths))),
+    stringsAsFactors = FALSE
+  )
 }
 
 # Isolate session state for one test: private cache and config directories, no

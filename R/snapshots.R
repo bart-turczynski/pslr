@@ -3,7 +3,7 @@
 # `psl_snapshots()` is the read-only census of every set of PSL bytes this
 # installation can resolve: the snapshot shipped with the package plus every
 # snapshot published into the user cache. Like `psl_status()` it makes no
-# request, writes nothing, and migrates nothing.
+# request and writes nothing.
 #
 # Three rules shape it.
 #
@@ -377,9 +377,8 @@ psl_snapshots_row <- function(checksum, ctx) {
 #' preferred path.
 #'
 #' The call is strictly offline and read-only. It makes no request, writes
-#' nothing, repairs nothing, and performs no cache migration; a snapshot whose
-#' local storage is damaged is reported through `integrity` rather than raised
-#' as an error.
+#' nothing, and repairs nothing; a snapshot whose local storage is damaged is
+#' reported through `integrity` rather than raised as an error.
 #'
 #' @details
 #' `integrity` is one of:

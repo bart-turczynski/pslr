@@ -53,9 +53,8 @@ preferred path.
 }
 \details{
 The call is strictly offline and read-only. It makes no request, writes
-nothing, repairs nothing, and performs no cache migration; a snapshot whose
-local storage is damaged is reported through \code{integrity} rather than raised
-as an error.
+nothing, and repairs nothing; a snapshot whose local storage is damaged is
+reported through \code{integrity} rather than raised as an error.
 
 \code{integrity} is one of:
 

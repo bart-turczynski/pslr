@@ -16,17 +16,21 @@ keeps only referenced snapshots.}
 Invisibly, a \link{data.frame} with one row per removed snapshot and the
 columns \code{checksum} (character, the \code{"sha256:<hex>"} identity),
 \code{bytes_path} and \code{descriptor_path} (character paths removed, \code{NA} when
-that half was already absent), and \code{bytes_reclaimed} (numeric). The frame
-has zero rows when nothing was pruned, including when there is no cache at
-all. A prune that removes only part of what it selected signals an error
+that half was already absent), and \code{bytes_reclaimed} (numeric). Each file
+left by pslr 1.1.1 or earlier is a row of its own, after the snapshots,
+with its path in \code{bytes_path} and \code{NA} as \code{checksum} and
+\code{descriptor_path}. The frame has zero rows when nothing was pruned,
+including when there is no cache at all. A prune that removes only part of
+what it selected signals an error
 of class \code{pslr_prune_partial_error} whose \code{result} field is this same
 frame, describing what was removed before the failure.
 }
 \description{
 Reclaims cached snapshots that nothing points at any more. The call is
 explicit, strictly offline, and destructive by design: it deletes snapshot
-files. It never changes which list is active, and every reference that could
-still be followed survives it.
+files, and the files pslr 1.1.1 or earlier left in the cache folder. It
+never changes which list is active, and every reference that could still be
+followed survives it.
 }
 \details{
 A snapshot is protected, and therefore never removed, when it is any of:
@@ -51,10 +55,16 @@ Pruning runs under the cache's publication lock and removes only complete
 bytes that are gone. Snapshot state pslr cannot fully read is treated as a
 reference it cannot see: if any source or selection stream is damaged,
 nothing is collected at all, and the damage is left visible rather than
-quietly erased. \code{psl_cache_prune()} is an explicit mutator, so it also
-performs the one-time migration of a pre-v2 cache before pruning; it never
-deletes legacy files, and it never reads or writes the reminder preference,
-which is configuration and lives outside the cache.
+quietly erased. Pruning never reads or writes the reminder preference, which
+is configuration and lives outside the cache.
+
+pslr 1.1.1 and earlier stored the cache in a format this version no longer
+reads: \code{current.rds}, and lists named \verb{psl-<hex>.dat}, where \verb{<hex>} is a
+checksum. A prune deletes these files, whatever \code{keep} says, but only when
+the selected cache snapshot exists and matches its checksum. Until then, run
+\code{\link[=psl_refresh]{psl_refresh()}} first. Only regular files with exactly these names, directly
+in the cache folder, are deleted; symbolic links and folders are left
+alone.
 
 One honest limitation: pruning cannot discover engines held by \emph{other} R
 processes, which already hold their parsed rules in memory. It therefore

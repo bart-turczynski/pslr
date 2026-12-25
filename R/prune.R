@@ -5,6 +5,11 @@
 # offline, takes only the publish lock, and is built around a single rule --
 # NOTHING IS DELETED THAT CANNOT BE PROVEN UNREFERENCED.
 #
+# It also removes what pslr 1.1.1 and earlier left in the cache directory, a
+# format this version does not read. Those files are recognized by exact name
+# only, and go only once the cache holds a selection that verifies, so a user
+# is never left with neither cache.
+#
 # Four things are protected, and every one of them is a reference someone can
 # still follow after the call returns:
 #
@@ -36,8 +41,8 @@
 # would turn a reported fault into a silent one.
 #
 # What pruning deliberately does NOT do: it never touches reminder preferences
-# (they live in the config directory, not the cache), never removes legacy v1
-# files outside the v2 store, and never changes which list is active.
+# (they live in the config directory, not the cache) and never changes which
+# list is active.
 
 # ---------------------------------------------------------------------------
 # Arguments and result shape
@@ -59,7 +64,9 @@ psl_validate_keep <- function(keep) {
 
 # The stable column contract of the result: one row per removed snapshot, with
 # both halves of the pair named and the space it freed. A path is `NA` when
-# that half was already absent, which is how an orphaned half reads.
+# that half was already absent, which is how an orphaned half reads. A file an
+# older pslr left is a row of its own: its path is `bytes_path`, and it has no
+# checksum.
 psl_prune_row <- function(
   checksum,
   bytes_path = NA_character_,
@@ -98,7 +105,7 @@ psl_prune_partial_error <- function(removed, failed) {
   condition <- psl_refresh_error(
     sprintf(
       paste0(
-        "Pruned %d snapshot(s), but %d could not be removed: %s. ",
+        "Pruned %d item(s), but %d could not be removed: %s. ",
         "The cache is still consistent; every remaining file is either ",
         "referenced or a leftover you can remove by hand."
       ),
@@ -189,6 +196,38 @@ psl_prune_collectable <- function(candidates, keep) {
 }
 
 # ---------------------------------------------------------------------------
+# What an older pslr left behind
+# ---------------------------------------------------------------------------
+
+# The only names pslr 1.1.1 and earlier published in the cache directory: the
+# commit marker and content-addressed lists, under a SHA-256 or an MD5 digest.
+psl_old_cache_regex <- "^(current[.]rds|psl-([0-9a-f]{32}|[0-9a-f]{64})[.]dat)$"
+
+# Paths of those files, the marker first: without it an older pslr sees no
+# cache, rather than one whose list is missing. These are the user's files, so
+# the match is exact, looks only directly in the cache directory, and takes
+# regular files alone -- never a folder, and never a symbolic link, whose
+# target pslr did not write.
+psl_prune_leftovers <- function() {
+  paths <- file.path(
+    psl_cache_dir(),
+    list.files(psl_cache_dir(), pattern = psl_old_cache_regex)
+  )
+  # `Sys.readlink()` is "" for a file that is not a link, and `NA` when it
+  # cannot tell.
+  link <- Sys.readlink(paths)
+  paths[!is.na(link) & !nzchar(link) & utils::file_test("-f", paths)]
+}
+
+# Is there a current selection whose snapshot verifies? Only then is what an
+# older pslr left behind certainly not the user's only cache.
+psl_prune_selection_verifies <- function() {
+  selection <- psl_read_selection()
+  identical(selection$status, "ok") &&
+    psl_snapshot_verified(selection$record$checksum)
+}
+
+# ---------------------------------------------------------------------------
 # Deletion
 # ---------------------------------------------------------------------------
 
@@ -200,7 +239,9 @@ psl_prune_unlink <- function(path) {
   if (is.function(hook)) {
     hook(path)
   } else {
-    unlink(path)
+    # No wildcard expansion: a cache directory named `a[1]` must not make this
+    # delete a file in `a1`.
+    unlink(path.expand(path), expand = FALSE)
   }
   invisible(!file.exists(path))
 }
@@ -235,14 +276,33 @@ psl_prune_remove_one <- function(checksum) {
   list(row = row, complete = all(gone), removed = any(gone))
 }
 
-# Remove every selected snapshot, then report. A failure does not abort the
-# sweep: the remaining candidates are just as unreferenced, and stopping early
-# would leave more debris behind than finishing does.
-psl_prune_remove <- function(collectable) {
-  outcomes <- lapply(collectable, psl_prune_remove_one)
+# Remove one file an older pslr left.
+psl_prune_remove_leftover <- function(path) {
+  size <- as.numeric(file.size(path))
+  gone <- psl_prune_unlink(path)
+  list(
+    row = psl_prune_row(
+      NA_character_,
+      bytes_path = path,
+      bytes_reclaimed = size
+    ),
+    complete = gone,
+    removed = gone
+  )
+}
+
+# Remove every selected snapshot and leftover, then report. A failure does not
+# abort the sweep: the remaining candidates are just as unreferenced, and
+# stopping early would leave more debris behind than finishing does.
+psl_prune_remove <- function(collectable, leftovers) {
+  outcomes <- c(
+    lapply(collectable, psl_prune_remove_one),
+    lapply(leftovers, psl_prune_remove_leftover)
+  )
   kept <- outcomes[vapply(outcomes, \(o) o$removed, logical(1L))]
   removed <- psl_prune_result(lapply(kept, \(o) o$row))
-  failed <- collectable[!vapply(outcomes, \(o) o$complete, logical(1L))]
+  incomplete <- !vapply(outcomes, \(o) o$complete, logical(1L))
+  failed <- c(collectable, leftovers)[incomplete]
   if (length(failed)) {
     stop(psl_prune_partial_error(removed, failed))
   }
@@ -254,27 +314,36 @@ psl_prune_remove <- function(collectable) {
 # ---------------------------------------------------------------------------
 
 # The whole decision, under the publish lock: read every reference, protect
-# what they name, and collect the rest.
+# what they name, and collect the rest. When one stream cannot be read, nothing
+# at all goes, leftovers included. A cache with no snapshot has no selection
+# that verifies, so there is nothing to collect in it either.
 psl_prune_locked <- function(keep) {
   published <- psl_snapshots_published()
   if (!length(published)) {
     return(psl_prune_result(list()))
   }
   references <- psl_prune_references()
-  protected <- if (references$provable) {
-    unique(c(references$checksums, psl_prune_active_checksum()))
-  } else {
-    published
+  if (!references$provable) {
+    return(psl_prune_result(list()))
   }
-  psl_prune_remove(psl_prune_collectable(setdiff(published, protected), keep))
+  protected <- c(references$checksums, psl_prune_active_checksum())
+  leftovers <- psl_prune_leftovers()
+  if (length(leftovers) && !psl_prune_selection_verifies()) {
+    leftovers <- character()
+  }
+  psl_prune_remove(
+    psl_prune_collectable(setdiff(published, protected), keep),
+    leftovers
+  )
 }
 
 #' Prune unreferenced local Public Suffix List snapshots
 #'
 #' Reclaims cached snapshots that nothing points at any more. The call is
 #' explicit, strictly offline, and destructive by design: it deletes snapshot
-#' files. It never changes which list is active, and every reference that could
-#' still be followed survives it.
+#' files, and the files pslr 1.1.1 or earlier left in the cache folder. It
+#' never changes which list is active, and every reference that could still be
+#' followed survives it.
 #'
 #' @details
 #' A snapshot is protected, and therefore never removed, when it is any of:
@@ -298,10 +367,16 @@ psl_prune_locked <- function(keep) {
 #' bytes that are gone. Snapshot state pslr cannot fully read is treated as a
 #' reference it cannot see: if any source or selection stream is damaged,
 #' nothing is collected at all, and the damage is left visible rather than
-#' quietly erased. `psl_cache_prune()` is an explicit mutator, so it also
-#' performs the one-time migration of a pre-v2 cache before pruning; it never
-#' deletes legacy files, and it never reads or writes the reminder preference,
-#' which is configuration and lives outside the cache.
+#' quietly erased. Pruning never reads or writes the reminder preference, which
+#' is configuration and lives outside the cache.
+#'
+#' pslr 1.1.1 and earlier stored the cache in a format this version no longer
+#' reads: `current.rds`, and lists named `psl-<hex>.dat`, where `<hex>` is a
+#' checksum. A prune deletes these files, whatever `keep` says, but only when
+#' the selected cache snapshot exists and matches its checksum. Until then, run
+#' [psl_refresh()] first. Only regular files with exactly these names, directly
+#' in the cache folder, are deleted; symbolic links and folders are left
+#' alone.
 #'
 #' One honest limitation: pruning cannot discover engines held by *other* R
 #' processes, which already hold their parsed rules in memory. It therefore
@@ -320,9 +395,12 @@ psl_prune_locked <- function(keep) {
 #' @return Invisibly, a [data.frame] with one row per removed snapshot and the
 #'   columns `checksum` (character, the `"sha256:<hex>"` identity),
 #'   `bytes_path` and `descriptor_path` (character paths removed, `NA` when
-#'   that half was already absent), and `bytes_reclaimed` (numeric). The frame
-#'   has zero rows when nothing was pruned, including when there is no cache at
-#'   all. A prune that removes only part of what it selected signals an error
+#'   that half was already absent), and `bytes_reclaimed` (numeric). Each file
+#'   left by pslr 1.1.1 or earlier is a row of its own, after the snapshots,
+#'   with its path in `bytes_path` and `NA` as `checksum` and
+#'   `descriptor_path`. The frame has zero rows when nothing was pruned,
+#'   including when there is no cache at all. A prune that removes only part of
+#'   what it selected signals an error
 #'   of class `pslr_prune_partial_error` whose `result` field is this same
 #'   frame, describing what was removed before the failure.
 #' @seealso [psl_snapshots()], which lists what a prune would consider;
@@ -340,10 +418,6 @@ psl_cache_prune <- function(keep = 1L) {
   if (!dir.exists(psl_cache_dir())) {
     return(invisible(psl_prune_result(list())))
   }
-  # An explicit mutator migrates a legacy cache first, so its snapshot is a v2
-  # reference before pruning decides what is unreferenced. Migration takes the
-  # publish lock itself and must therefore finish before this one does.
-  psl_migrate_legacy_cache()
   removed <- psl_refresh_with_busy(
     psl_with_publish_lock(psl_prune_locked(keep))
   )

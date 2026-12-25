@@ -1,6 +1,6 @@
 # pslr (development version)
 
-* A v1 cache reads its snapshot file only from the cache directory, and one whose snapshot file is missing gets one diagnosis everywhere; `psl_status("cache")` reports it as `unknown` instead of `missing` (PSLR-ivmwmoex).
+* **Breaking:** the cache of pslr 1.1.1 and earlier is no longer read; run `psl_refresh()` for a current one, after which `psl_cache_prune()` deletes the old files (#9).
 
 # pslr 1.2.2
 

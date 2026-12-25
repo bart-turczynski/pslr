@@ -2,8 +2,7 @@
 #
 # `psl_status()` is the read-only half of the freshness subsystem. It reports
 # the strongest claim LOCAL EVIDENCE supports about one snapshot, and it does
-# so without a network request, without a write, and without a migration --
-# not even a lazy one. A v1 marker may be read; it is never rewritten.
+# so without a network request and without a write.
 #
 # Three rules shape everything below.
 #
@@ -101,18 +100,6 @@ psl_status_integrity_message <- function(integrity) {
   )
 }
 
-psl_status_legacy_message <- function(reason) {
-  sprintf(
-    paste0(
-      "The legacy cache in %s cannot be trusted because %s. ",
-      "Run psl_refresh(force = TRUE) to publish a fresh snapshot; the legacy ",
-      "files can then be removed by hand."
-    ),
-    psl_cache_dir(),
-    reason
-  )
-}
-
 psl_status_ambiguous_message <- function() {
   paste(
     "More than one source records these exact bytes, so no single source",
@@ -195,14 +182,11 @@ psl_status_inspect_active <- function() {
   psl_status_cache_snapshot(meta$checksum, fallback = meta$retrieved_at)
 }
 
-# Provenance of one cached snapshot, from its published descriptor. A legacy
-# (v1) cache has no descriptor and may carry an MD5 identity, which is not a
-# v2 checksum reference -- so the descriptor lookup is guarded and the marker's
-# own retrieval time is the fallback.
+# Provenance of one cached snapshot, from its published descriptor. The active
+# snapshot can outlive its descriptor -- another process may have pruned it --
+# so the retrieval time the engine recorded is the fallback.
 psl_status_cache_snapshot <- function(checksum, fallback = NA_character_) {
-  descriptor <- if (psl_valid_sha256_ref(checksum)) {
-    psl_read_snapshot_descriptor(checksum)
-  }
+  descriptor <- psl_read_snapshot_descriptor(checksum)
   if (is.null(descriptor)) {
     return(psl_status_snapshot_fields(
       "cache",
@@ -232,7 +216,7 @@ psl_status_inspect_cache <- function() {
     ))
   }
   if (identical(selection$status, "empty")) {
-    return(psl_status_inspect_legacy())
+    return(psl_status_inspect_missing())
   }
   checksum <- selection$record$checksum
   integrity <- psl_snapshot_integrity(checksum, verify = TRUE)
@@ -247,46 +231,19 @@ psl_status_inspect_cache <- function() {
   psl_status_cache_snapshot(checksum)
 }
 
-# A v1 cache that has not been migrated, read strictly read-only: no marker is
-# rewritten and no generation stream is created. With no selection and no
-# legacy marker, the requested cache selection simply does not exist.
-psl_status_inspect_legacy <- function() {
-  # `psl_cache_current()` defaults to treating a corrupt marker as no cache,
-  # which keeps this path free of both errors and writes.
-  current <- psl_cache_current()
-  if (is.null(current)) {
-    return(psl_status_snapshot_fields(
-      "missing",
-      NA_character_,
-      state = "missing",
-      message = psl_status_missing_message()
-    ))
-  }
-  # A marker whose bytes are absent, or whose recorded checksum pslr cannot
-  # verify, names no bytes a source claim can rest on: `unknown`, as a selected
-  # snapshot that fails its integrity check. Missing bytes come first, whatever
-  # the checksum, as activation and migration diagnose them (PSLR-ivmwmoex);
-  # an unreadable checksum keeps its value as recorded (PSLR-izeypfus).
-  fault <- if (!psl_legacy_dat_present(psl_legacy_dat_path(current))) {
-    psl_legacy_bytes_missing
-  } else if (is.null(psl_parse_checksum(current$meta$checksum))) {
-    psl_checksum_unreadable
-  }
-  # The marker may spell the checksum in mixed case; the row carries the
-  # canonical form, so the column and the printed form agree (PSLR-nffupurr).
-  checksum <- psl_canonical_checksum(current$meta$checksum)
-  if (!is.null(fault)) {
-    return(psl_status_snapshot_fields(
-      "cache",
-      checksum,
-      state = "unknown",
-      message = psl_status_legacy_message(fault)
-    ))
-  }
+# No cache selection exists. A cache an older pslr left behind is no selection
+# either, but it is why there is none, so the message names it.
+psl_status_inspect_missing <- function() {
+  old_cache <- psl_old_cache_message()
   psl_status_snapshot_fields(
-    "cache",
-    checksum,
-    retrieved_at = psl_parse_list_date(current$meta$retrieved_at)
+    "missing",
+    NA_character_,
+    state = "missing",
+    message = if (is.null(old_cache)) {
+      psl_status_missing_message()
+    } else {
+      old_cache
+    }
   )
 }
 
@@ -389,38 +346,10 @@ psl_status_source_scan <- function(checksum) {
   unique(unname(urls[!is.na(urls)]))
 }
 
-# The source a v1 marker naming exactly these bytes attributes them to, or NULL
-# when no marker names them. v1 recorded no request URL, so a marker match
-# attributes the snapshot to the canonical endpoint -- the same attribution
-# migration makes, and safe for the same reason: there is no `checked_at`, so
-# the answer can only ever be `never_checked`. A matching marker whose snapshot
-# file is gone is `unknown` with the reason `psl_status("cache")` gives, so the
-# active row and the cache row agree (PSLR-ivmwmoex). Both sides are compared
-# in canonical form, since the marker may spell its checksum in mixed case
-# (PSLR-nffupurr).
-psl_status_legacy_source <- function(checksum) {
-  current <- psl_cache_current()
-  matched <- !is.null(current) &&
-    identical(
-      psl_canonical_checksum(current$meta$checksum),
-      psl_canonical_checksum(checksum)
-    )
-  if (!matched) {
-    return(NULL)
-  }
-  if (!psl_legacy_dat_present(psl_legacy_dat_path(current))) {
-    return(psl_status_source_result(
-      state = "unknown",
-      message = psl_status_legacy_message(psl_legacy_bytes_missing)
-    ))
-  }
-  psl_status_read_source(psl_legacy_request_url)
-}
-
 # Associate cached bytes with a source, in normative order: the selection's
-# own source identity, then the unique source that records these exact bytes,
-# then an unmigrated v1 cache. Several sources recording the same bytes is
-# ambiguous, and ambiguity is `unknown`.
+# own source identity, then the unique source that records these exact bytes.
+# Several sources recording the same bytes is ambiguous, and ambiguity is
+# `unknown`.
 psl_status_cache_source <- function(checksum) {
   selection <- psl_read_selection()
   selected <- if (identical(selection$status, "ok")) {
@@ -440,10 +369,6 @@ psl_status_cache_source <- function(checksum) {
   }
   if (length(matches) == 1L) {
     return(psl_status_read_source(matches))
-  }
-  legacy <- psl_status_legacy_source(checksum)
-  if (!is.null(legacy)) {
-    return(legacy)
   }
   psl_status_source_result()
 }
@@ -562,15 +487,17 @@ psl_status_now <- function(now) {
 #' been observed, or whether the local state cannot support any claim at all.
 #'
 #' The call is strictly offline and read-only. It makes no request, writes
-#' nothing, and performs no cache migration; unreadable local state is reported
-#' as `"unknown"` with remediation rather than raised as an error, so a usable
-#' active list always stays inspectable.
+#' nothing; unreadable local state is reported as `"unknown"` with remediation
+#' rather than raised as an error, so a usable active list always stays
+#' inspectable.
 #'
 #' @details
 #' `state` is one of, in precedence order:
 #'
 #' \describe{
-#'   \item{`missing`}{The requested cache selection does not exist.}
+#'   \item{`missing`}{The requested cache selection does not exist. When pslr
+#'     1.1.1 or earlier left a cache behind, `message` says that this version no
+#'     longer reads it.}
 #'   \item{`unknown`}{Required local state is corrupt, ambiguous, or affected
 #'     by clock skew; `message` carries the remediation.}
 #'   \item{`untracked`}{The snapshot has no applicable remote source, so no
@@ -704,18 +631,16 @@ psl_status_detail <- function(x) {
 }
 
 # Abbreviate a checksum identity for display: the algorithm plus the first 12
-# hex characters, which is plenty to recognize a snapshot by eye. A value it
-# cannot read is shown as recorded, except that bytes which are not valid UTF-8
-# are written as `<xx>`; the row itself keeps them (PSLR-vqrwsjar).
+# hex characters, which is plenty to recognize a snapshot by eye. Any other
+# value is shown as it is.
 psl_status_short_checksum <- function(checksum) {
   if (is.na(checksum)) {
     return(NA_character_)
   }
-  parsed <- psl_parse_checksum(checksum)
-  if (is.null(parsed)) {
-    return(psl_escape_invalid_utf8(checksum))
+  if (!psl_valid_sha256_ref(checksum)) {
+    return(checksum)
   }
-  sprintf("%s:%s...", parsed$algorithm, substr(parsed$hex, 1L, 12L))
+  sprintf("%s...", substr(checksum, 1L, 19L))
 }
 
 psl_status_date <- function(x) {

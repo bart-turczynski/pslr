@@ -50,14 +50,16 @@ been observed, or whether the local state cannot support any claim at all.
 }
 \details{
 The call is strictly offline and read-only. It makes no request, writes
-nothing, and performs no cache migration; unreadable local state is reported
-as \code{"unknown"} with remediation rather than raised as an error, so a usable
-active list always stays inspectable.
+nothing; unreadable local state is reported as \code{"unknown"} with remediation
+rather than raised as an error, so a usable active list always stays
+inspectable.
 
 \code{state} is one of, in precedence order:
 
 \describe{
-\item{\code{missing}}{The requested cache selection does not exist.}
+\item{\code{missing}}{The requested cache selection does not exist. When pslr
+1.1.1 or earlier left a cache behind, \code{message} says that this version no
+longer reads it.}
 \item{\code{unknown}}{Required local state is corrupt, ambiguous, or affected
 by clock skew; \code{message} carries the remediation.}
 \item{\code{untracked}}{The snapshot has no applicable remote source, so no

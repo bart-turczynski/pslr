@@ -460,7 +460,7 @@ test_that("a busy same-source lock makes no request", {
 })
 
 # ---------------------------------------------------------------------------
-# Source isolation and migration
+# Source isolation
 # ---------------------------------------------------------------------------
 
 test_that("each source keeps its own validators and courtesy window", {
@@ -483,39 +483,4 @@ test_that("each source keeps its own validators and courtesy window", {
   expect_false(identical(first$checksum, second$checksum))
   # The most recently refreshed source is the cache choice.
   expect_identical(selected_checksum(), second$checksum)
-})
-
-test_that("the first refresh migrates a legacy v1 cache", {
-  dir <- local_pslr_clean()
-  local_clock()
-  seed_legacy_cache(dir)
-  legacy <- psl_source_checksum(bundled_dat_path())
-  local_fake_transport(list(list(path = write_test_list())))
-
-  result <- psl_refresh(refresh_url)
-
-  # The legacy snapshot was imported and its files left untouched...
-  expect_identical(psl_snapshot_integrity(legacy, TRUE), "ok")
-  expect_true(file.exists(file.path(dir, "current.rds")))
-  # ...and the refreshed source is now the selection.
-  expect_identical(selected_checksum(), result$checksum)
-})
-
-test_that("a refresh of the legacy source revalidates the migrated snapshot", {
-  dir <- local_pslr_clean()
-  local_clock()
-  seed_legacy_cache(dir)
-  legacy <- psl_source_checksum(bundled_dat_path())
-  transport <- local_fake_transport(list(
-    list(path = bundled_dat_path())
-  ))
-
-  # Migration carries no validator and no `checked_at`, so the first v2 refresh
-  # of the legacy source is unconditional and cannot produce a false 304.
-  result <- psl_refresh()
-
-  expect_identical(request_count(transport), 1L)
-  expect_length(request_headers(transport), 0L)
-  expect_identical(result$outcome, "downloaded_unchanged")
-  expect_identical(result$checksum, legacy)
 })

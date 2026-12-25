@@ -438,14 +438,10 @@ validate_psl_refresh_result <- function(x) {
 # Abbreviate a checksum identity for display; the full value stays on the
 # object. `NA` renders as a dash so a line never reads "sha256:NA".
 psl_short_checksum <- function(x) {
-  if (!is.character(x) || length(x) != 1L || is.na(x)) {
+  if (!psl_valid_sha256_ref(x)) {
     return("-")
   }
-  parsed <- psl_parse_checksum(x)
-  if (is.null(parsed)) {
-    return("-")
-  }
-  sprintf("%s:%s...", parsed$algorithm, substr(parsed$hex, 1L, 12L))
+  sprintf("%s...", substr(x, 1L, 19L))
 }
 
 psl_display <- function(x) if (length(x) == 1L && !is.na(x)) x else "-"

@@ -320,9 +320,9 @@ test_that("a selection naming a checksum that is not UTF-8 warns nothing", {
   # "input string 1 is invalid" from the identity check. Only the warnings are
   # pinned here; how activation resolves the bad selection is not.
   local_utf8_ctype()
-  cache <- local_pslr_clean()
-  seed_legacy_cache(cache)
-  psl_migrate_legacy_cache(quiet = TRUE)
+  local_pslr_clean()
+  checksum <- publish_inventory_bytes("// selected\n")
+  publish_inventory_selection(checksum)
   path <- file.path(psl_selection_stream_dir(), psl_generation_name(1L))
   record <- readRDS(path)
   record$checksum <- "sha256:\xff"

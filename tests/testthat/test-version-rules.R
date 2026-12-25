@@ -44,7 +44,7 @@ test_that("the bundled list reports runtime normalizer identifiers", {
 test_that("checksum carries an algorithm prefix and path is typed NA", {
   local_pslr_clean()
   v <- psl_version()
-  expect_match(v$checksum, "^(sha256|md5):[0-9a-f]+$")
+  expect_match(v$checksum, "^sha256:[0-9a-f]{64}$")
   expect_true(is.na(v$path))
   expect_type(v$path, "character")
 })

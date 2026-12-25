@@ -51,7 +51,7 @@ test_that("psl_use('path') loads a custom list and indexes it at runtime", {
   v <- psl_use("path", path = bundled_dat_path())
   expect_identical(v$source, "path")
   expect_false(is.na(v$path))
-  expect_match(v$checksum, "^(sha256|md5):")
+  expect_match(v$checksum, "^sha256:")
   # The custom list resolves the same as the bundled snapshot it copies.
   expect_identical(public_suffix("foo.github.io"), "github.io")
 })

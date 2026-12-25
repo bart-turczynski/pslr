@@ -61,60 +61,9 @@ psl_valid_sha256_ref <- function(x) {
     grepl("^sha256:[0-9a-f]{64}$", x, useBytes = TRUE)
 }
 
-# Is `hex` a complete lowercase digest of `algorithm`? FALSE for an algorithm
-# pslr does not hash, whatever the digest looks like.
-psl_valid_digest <- function(algorithm, hex) {
-  width <- switch(algorithm, sha256 = 64L, md5 = 32L, NULL)
-  !is.null(width) &&
-    grepl(sprintf("^[0-9a-f]{%d}$", width), hex, useBytes = TRUE)
-}
-
-# Compatibility reader: split any checksum reference pslr has ever recorded
-# into its algorithm and lowercase hex digest. Legacy caches carry `md5:<hex>`
-# and legacy `sha256:<hex>` values that must stay readable and verifiable; only
-# writing new MD5 identities is forbidden. Returns NULL for anything else, so
-# callers can classify unreadable metadata rather than trust it. The whole
-# value is case-folded, prefix included, as `psl_checksum_id()` folds it: pslr
-# writes only lowercase, and both helpers read a mixed-case spelling the same
-# way (PSLR-nffupurr). A value that is not valid UTF-8 is unreadable too, said
-# outright rather than left to the byte matches below: no checksum pslr wrote
-# holds such bytes (PSLR-vqrwsjar).
-psl_parse_checksum <- function(x) {
-  if (!is.character(x) || length(x) != 1L || is.na(x) || !validUTF8(x)) {
-    return(NULL)
-  }
-  x <- psl_ascii_lower(x)
-  algorithm <- sub(":.*$", "", x, useBytes = TRUE)
-  hex <- sub("^[^:]+:", "", x, useBytes = TRUE)
-  if (!psl_valid_digest(algorithm, hex)) {
-    return(NULL)
-  }
-  list(algorithm = algorithm, hex = hex)
-}
-
-# What every surface says about a recorded checksum psl_parse_checksum() cannot
-# read -- bytes that are not hex or not UTF-8, or an algorithm pslr does not
-# hash -- so activation, migration and status cannot drift apart
-# (PSLR-izeypfus). Nothing was compared, so it is never called a mismatch.
-psl_checksum_unreadable <- "its recorded checksum is not one pslr can verify"
-
-# What every surface says about a v1 marker whose snapshot file is absent,
-# whatever its recorded checksum: the missing bytes are diagnosed before the
-# checksum is read, and the marker is never hidden as no cache (PSLR-ivmwmoex).
-psl_legacy_bytes_missing <- "the snapshot file its marker names is missing"
-
-# The canonical `<algorithm>:<lowercase hex>` spelling of a checksum reference,
-# or `x` unchanged when psl_parse_checksum() cannot read it, so an unreadable
-# value still shows as recorded (PSLR-nffupurr).
-psl_canonical_checksum <- function(x) {
-  parsed <- psl_parse_checksum(x)
-  if (is.null(parsed)) x else paste0(parsed$algorithm, ":", parsed$hex)
-}
-
 # Normalize a SHA-256 digest to the canonical `sha256:<lowercase hex>` identity
 # used by every v2 record. Accepts a bare hex digest or an already-prefixed
-# value; an MD5 value is rejected here on purpose -- new identities must never
-# be MD5, even when the caller read one from a legacy cache.
+# value, in any case; anything else is rejected.
 psl_checksum_id <- function(x) {
   if (!is.character(x) || length(x) != 1L || is.na(x)) {
     stop("`x` must be a single non-missing checksum string.", call. = FALSE)
@@ -125,7 +74,7 @@ psl_checksum_id <- function(x) {
   }
   if (!psl_valid_sha256_ref(value)) {
     stop(
-      "New checksums must be SHA-256, as \"sha256:<hex>\" or a bare digest.",
+      "Checksums must be SHA-256, as \"sha256:<hex>\" or a bare digest.",
       call. = FALSE
     )
   }
@@ -613,8 +562,8 @@ psl_selection_fields <- list(
 
 # Construct a validated cache-selection generation. The highest valid
 # generation names the snapshot `psl_use("cache")` resolves to; `request_url`
-# records which source's refresh made that choice, and is `NA` for a selection
-# derived from a legacy cache with no recorded source.
+# records which source's refresh made that choice, and is `NA` when no source is
+# recorded.
 new_psl_selection <- function(
   checksum,
   generation = 1L,
