@@ -81,7 +81,8 @@ psl_empty_headers <- function() {
 # so it is marked as "bytes" -- no paste, regex or curl call then re-encodes
 # or chokes on it. A Last-Modified that is not ASCII is no HTTP-date, and is
 # dropped as unusable (PSLR-mlnfdltl, PSLR-tiugfvxh). So is a Location that is
-# not valid UTF-8: escaped, it would name another address (#27).
+# not valid UTF-8, with every other one beside it: escaped, it would name
+# another address (#27).
 psl_normalize_headers <- function(headers) {
   if (is.null(headers) || !length(headers)) {
     return(psl_empty_headers())
@@ -98,8 +99,9 @@ psl_normalize_headers <- function(headers) {
   values <- psl_trim_bytes(unname(headers))
   singleton <- fields %in% psl_singleton_validator_fields
   repeated <- singleton & fields %in% fields[duplicated(fields)]
+  location <- fields == "location"
   garbled <- (fields %in% psl_date_validator_fields & !psl_is_ascii(values)) |
-    (fields == "location" & !validUTF8(values))
+    (location & !all(validUTF8(values[location])))
   keep <- !repeated & !garbled
   fields <- fields[keep]
   values <- values[keep]

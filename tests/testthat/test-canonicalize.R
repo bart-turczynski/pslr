@@ -228,7 +228,7 @@ test_that("a host in the session's own Russian charset is still read", {
 })
 
 test_that("a host in the session's own Japanese charset is still read", {
-  local_first_ctype(c("ja_JP.SJIS", "ja_JP.sjis", "Japanese_Japan.932"))
+  local_first_ctype(c("ja_JP.SJIS", "ja_JP.SHIFT_JIS", "Japanese_Japan.932"))
   host <- "\x93\xfa\x96\x7b.jp"
   expect_identical(Encoding(host), "unknown")
   expect_identical(registrable_domain(host), "xn--wgv71a.jp")

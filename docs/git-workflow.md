@@ -185,10 +185,8 @@ inherit it.
   `t2-check-oldrel`, `t2-check-devel`, `t2-floor`, both sanitizer legs and
   `coverage` skip those legs.
 - **The locale leg runs under `C.UTF-8`, not `C`** (`.fleet-ci.yml`'s
-  `locale_legs`). Under `LC_ALL=C` the session charset is ASCII, R cannot
-  translate `test-diff.R`'s UTF-8 literals, and two of its tests fail; R CMD
-  check also warns that it cannot switch to `en_US.UTF-8` to parse the
-  sources. The former CI never ran a `C` leg. The case-folding locales run
+  `locale_legs`). Under `LC_ALL=C` the session charset is ASCII, and R CMD
+  check warns that it cannot switch to `en_US.UTF-8` to parse the sources. The former CI never ran a `C` leg. The case-folding locales run
   inside `test-parser.R` whatever the leg.
 - **No server-side cheap gates.** The former `lint`, `spelling`,
   `news-version`, `citation-version`, `readme` and `docs-drift` jobs ran on

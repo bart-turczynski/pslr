@@ -151,7 +151,8 @@ psl_is_source_url <- function(url) {
 
 # Does `url`, from psl_readable_text(), hold whitespace or a control character?
 # The character classes follow the session, and in a C or Latin-1 session miss
-# those above U+007F, so their code points are named too.
+# those above U+007F, so their code points are named too. U+2007, a no-break
+# space, is refused with the spaces around it.
 psl_has_blank <- function(url) {
   beyond_ascii <- c(
     128:159,
