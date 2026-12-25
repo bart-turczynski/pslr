@@ -145,47 +145,6 @@ psl_activate_engine <- function(engine) {
   invisible(engine$snapshot$meta)
 }
 
-# Re-parse the bundled `.dat` source under the runtime normalizer. Used when the
-# shipped generated index was canonicalized under a different normalization
-# profile or Unicode version than the runtime normalizer (PRD s8.3).
-rebuild_bundled_rules <- function() {
-  path <- system.file("extdata", "public_suffix_list.dat", package = "pslr")
-  if (!nzchar(path)) {
-    return(pslr_bundled$rules)
-  }
-  apply_duplicate_policy(read_psl_file(path), mode = "lenient")
-}
-
-# Build the bundled snapshot descriptor. Compares the shipped index's
-# normalization profile and Unicode version against the runtime normalizer; on
-# any mismatch it rebuilds the index in memory from the bundled source so an
-# index canonicalized under one profile is never combined with hosts
-# canonicalized under another (PRD s8.3). The shipped source identity (checksum,
-# commit, size) is preserved; only the normalizer identifiers reflect runtime.
-# Pure: builds and returns the snapshot without touching session state.
-# @noRd
-bundled_snapshot <- function() {
-  rt <- runtime_normalizer_meta()
-  bm <- pslr_bundled$meta
-  profile_match <- identical(
-    bm$normalization_profile,
-    rt$normalization_profile
-  )
-  unicode_match <- identical(bm$unicode_version, rt$unicode_version)
-  mismatch <- !profile_match || !unicode_match
-  rules <- if (mismatch) rebuild_bundled_rules() else pslr_bundled$rules
-  meta <- psl_meta(
-    source = "bundled",
-    url = bm$url,
-    retrieved_at = bm$retrieved_at,
-    list_date = bm$list_date,
-    commit = bm$commit,
-    size = bm$size,
-    checksum = bm$checksum
-  )
-  new_psl_snapshot(rules, meta, rebuilt = mismatch)
-}
-
 # Activate the bundled snapshot via the single activation choke-point.
 activate_bundled <- function() {
   psl_activate_snapshot(bundled_snapshot())
