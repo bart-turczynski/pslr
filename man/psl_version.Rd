@@ -48,5 +48,5 @@ altering the shipped source identity or checksum.
 psl_version()
 }
 \seealso{
-\code{\link[=psl_use]{psl_use()}}, \code{\link[=psl_refresh]{psl_refresh()}}, \code{\link[=psl_rules]{psl_rules()}}
+\code{\link[=psl_identity]{psl_identity()}}, \code{\link[=psl_use]{psl_use()}}, \code{\link[=psl_refresh]{psl_refresh()}}, \code{\link[=psl_rules]{psl_rules()}}
 }

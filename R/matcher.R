@@ -87,7 +87,7 @@ psl_meta <- function(...) {
 
 # A `psl_snapshot` is the immutable descriptor of a rule set plus its
 # provenance: the rule table, the `psl_version()`-shaped metadata, and the
-# source identity (checksum) reported by `psl_version()`. `rebuilt` records
+# source identity (checksum) reported by `psl_identity()`. `rebuilt` records
 # whether the rules were re-parsed from source under the runtime normalizer
 # because the shipped index's normalization profile mismatched (PRD s8.3); it
 # lives with the rules it describes. Internal, unexported.
@@ -298,11 +298,6 @@ active_snapshot <- function() psl_default_engine()$snapshot
 # The default engine's result cache (PRD s8.2). Engine-local, minted empty by
 # `new_psl_engine()` and lazily initialized on first store via the bundled init.
 active_cache <- function() psl_default_engine()$cache
-
-# Stable identity of the default engine's list, reported by `psl_version()`. For
-# the bundled and cache lists it is the source-snapshot checksum. No longer part
-# of the result-cache key (the cache is engine-local).
-active_list_identity <- function() active_snapshot()$identity
 
 # Metadata and rule table of the default engine's list, for psl_version() /
 # psl_rules().

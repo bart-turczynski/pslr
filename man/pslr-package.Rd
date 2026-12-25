@@ -34,7 +34,7 @@ psl_version()[, c("source", "list_date", "unicode_version")]
 Core queries: \code{\link[=public_suffix]{public_suffix()}}, \code{\link[=registrable_domain]{registrable_domain()}},
 \code{\link[=is_public_suffix]{is_public_suffix()}}, \code{\link[=suffix_extract]{suffix_extract()}}, \code{\link[=public_suffix_rule]{public_suffix_rule()}}.
 List management and provenance: \code{\link[=psl_use]{psl_use()}}, \code{\link[=psl_refresh]{psl_refresh()}},
-\code{\link[=psl_version]{psl_version()}}, \code{\link[=psl_rules]{psl_rules()}}.
+\code{\link[=psl_version]{psl_version()}}, \code{\link[=psl_identity]{psl_identity()}}, \code{\link[=psl_rules]{psl_rules()}}.
 
 The \code{introduction} vignette is a full tour:
 \code{vignette("introduction", package = "pslr")}.

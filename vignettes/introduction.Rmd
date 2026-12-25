@@ -456,6 +456,13 @@ Record this row alongside reproducibility-sensitive output.
 psl_version()
 ```
 
+`psl_identity()` returns only the checksum, in microseconds, for code that
+stores answers and has to notice when the list changes:
+
+```{r}
+psl_identity()
+```
+
 `psl_rules()` exposes the active rule table itself:
 
 ```{r}

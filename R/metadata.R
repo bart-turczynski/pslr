@@ -2,9 +2,10 @@
 #
 # `psl_version()` exposes the identity of the active list -- the source-snapshot
 # provenance plus the runtime normalization identifiers actually used to index
-# the active matcher -- so a query result can be reproduced. `psl_rules()`
-# exposes the active rule table itself. Both read the immutable active state
-# built by R/matcher.R; neither accesses the network or the user cache.
+# the active matcher -- so a query result can be reproduced. `psl_identity()`
+# is the cheap way to ask only which list it is, and `psl_rules()` exposes the
+# active rule table itself. All read the immutable active state built by
+# R/matcher.R; none accesses the network or the user cache.
 
 # Derive the one-row `psl_version()` data.frame from a snapshot-metadata list,
 # in the documented column order and types. Column order and per-field type come
@@ -65,12 +66,46 @@ psl_version_df <- function(meta) {
 #' altering the shipped source identity or checksum.
 #'
 #' @return A one-row base [data.frame] with the columns described in Details.
-#' @seealso [psl_use()], [psl_refresh()], [psl_rules()]
+#' @seealso [psl_identity()], [psl_use()], [psl_refresh()], [psl_rules()]
 #' @examples
 #' psl_version()
 #' @export
 psl_version <- function() {
   psl_version_df(active_meta())
+}
+
+#' Checksum that identifies a Public Suffix List
+#'
+#' Returns the checksum of the list a query would use, as one string. It is the
+#' `checksum` column of [psl_version()], but costs microseconds instead of
+#' milliseconds, so a package that stores answers from pslr can ask before every
+#' lookup whether the list has changed.
+#'
+#' @param engine The `psl_engine` to identify. Defaults to the list active in
+#'   this session, which [psl_use()] and `psl_refresh(activate = TRUE)` switch.
+#'
+#' @details
+#' The value identifies the bytes of the list's source, and nothing else. It
+#' does not cover the normalizer: two sessions with different versions of
+#' punycoder can have the same identity and still give different answers. Within
+#' one session it is enough to tell one list from another. A cache kept across
+#' sessions also needs the columns `normalizer`, `normalizer_version`,
+#' `normalization_profile` and `unicode_version` of [psl_version()].
+#'
+#' @return A single string, `"sha256:<hex>"`.
+#' @seealso [psl_version()], [psl_engine()], [psl_use()]
+#' @examples
+#' psl_identity()
+#'
+#' # The same value as in the full record of the active list:
+#' identical(psl_identity(), psl_version()$checksum)
+#'
+#' # The list of an engine:
+#' psl_identity(psl_engine("bundled"))
+#' @export
+psl_identity <- function(engine = psl_default_engine()) {
+  psl_check_engine(engine)
+  engine$snapshot$identity
 }
 
 # Parse a stored `list_date` string to POSIXct in UTC. Accepts the ISO 8601

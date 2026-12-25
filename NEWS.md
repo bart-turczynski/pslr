@@ -1,5 +1,6 @@
 # pslr (development version)
 
+* New `psl_identity()` returns the checksum of the list in use, or of an engine's list, in microseconds (#15).
 * **Breaking:** the cache of pslr 1.1.1 and earlier is no longer read; run `psl_refresh()` for a current one, after which `psl_cache_prune()` deletes the old files (#9).
 * `psl_status()` compares the bundled list with a download by upstream commit and date: an older or identical one is no longer `update_available`, a damaged one is `unknown` (#10).
 * `psl_status()` and `psl_snapshots()` show the `content_date` of downloaded lists (#10).

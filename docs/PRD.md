@@ -394,6 +394,8 @@ psl_use(source = c("bundled", "cache", "path"), path = NULL)
 
 psl_version()
 
+psl_identity(engine = psl_default_engine())
+
 psl_rules(section = c("all", "icann", "private"))
 
 psl_engine(source = c("bundled", "path"), path = NULL)
@@ -488,6 +490,14 @@ rule sets is deferred.
 The normalization identifiers describe the implementation used by the current
 R session, including when the active list came from the package, cache, or a
 custom path.
+
+`psl_identity()` returns the checksum of an engine's list as one string,
+`"sha256:<hex>"`; for the active list it equals `psl_version()$checksum`. It
+exists so that a caller can ask before every lookup whether the list has
+changed, and therefore builds no data frame. It covers the source bytes only,
+not the normalizer, so a cache kept across sessions also needs the
+normalization columns of `psl_version()`. Its `engine` argument behaves as in
+the query functions.
 
 `psl_rules()` returns a base `data.frame` with stable columns:
 `rule`, `canonical_rule`, `kind`, `section`, and `labels`. `labels` is integer

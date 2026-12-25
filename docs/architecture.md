@@ -55,7 +55,7 @@ policy).
 
 ## Public API surface
 
-Fourteen exports (see `NAMESPACE`):
+Fifteen exports (see `NAMESPACE`):
 
 | Function | Defined at | Purpose |
 |---|---|---|
@@ -72,6 +72,7 @@ Fourteen exports (see `NAMESPACE`):
 | `psl_snapshots()` | `R/snapshots.R:437` | offline inventory of locally resolvable snapshots |
 | `psl_cache_prune()` | `R/prune.R:337` | remove unreferenced on-disk cache snapshots |
 | `psl_version()` | `R/metadata.R:72` | one-row data.frame: identity of the default list |
+| `psl_identity()` | `R/metadata.R:112` | checksum of one engine's list, cheap enough to ask on every call |
 | `psl_rules()` | `R/metadata.R:113` | data.frame of the default list's explicit rules |
 
 Shared query options (`section`, `output`, `unknown`, `invalid`) are documented
