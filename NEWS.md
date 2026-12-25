@@ -1,5 +1,6 @@
 # pslr (development version)
 
+* The bundled Public Suffix List moves from upstream `46ae48ce` (2026-09-05) to `fb7b2f6c` (2026-12-23), 10,323 to 10,637 rules. **This changes query results for real domains** (#21).
 * New `psl_identity()` returns the checksum of the list in use, or of an engine's list, in microseconds (#15).
 * **Breaking:** the cache of pslr 1.1.1 and earlier is no longer read; run `psl_refresh()` for a current one, after which `psl_cache_prune()` deletes the old files (#9).
 * `psl_status()` compares the bundled list with a download by upstream commit and date: an older or identical one is no longer `update_available`, a damaged one is `unknown` (#10).
@@ -24,6 +25,8 @@
 * On R 4.1, an address, host or rule that is not valid UTF-8 gets an error that does not quote it (#24).
 * No error quotes an address that may hold a login: a refused `user:password@host`, also as a host or a file path, is not shown (#25).
 * A cache record that names an address with a login counts as damaged (#25).
+* A host marked as Latin-1 text gets the answers of the same host in UTF-8, instead of `NA` (#26).
+* `psl_refresh()` and `psl_cache_prune()` stop with the busy error, instead of overwriting newer results, when another session took over while they were suspended (#23).
 
 # pslr 1.2.2
 

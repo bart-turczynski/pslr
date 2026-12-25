@@ -8,9 +8,9 @@ This package additionally BUNDLES the Public Suffix List as data:
 
   Source file: inst/extdata/public_suffix_list.dat
   Project:     https://github.com/publicsuffix/list
-  Source URL:  https://raw.githubusercontent.com/publicsuffix/list/46ae48ceff01716409d78d38c2bbb36489cce68e/public_suffix_list.dat
-  Commit:      46ae48ceff01716409d78d38c2bbb36489cce68e
-  Checksum:    sha256:00dda6fa84060cca59415b5ba30bbe9d6700deb78d177f59fc83673531e30099
+  Source URL:  https://raw.githubusercontent.com/publicsuffix/list/fb7b2f6c14cfb03225337305b59adbc9a0fadc1e/public_suffix_list.dat
+  Commit:      fb7b2f6c14cfb03225337305b59adbc9a0fadc1e
+  Checksum:    sha256:7ecd6f01abce58910eafb7c4c6995ef2110c2bb1c492e25744cc0c9f4546d041
 
 The Public Suffix List source above and every derived representation
 bundled in this package (the internal index in R/sysdata.rda) are

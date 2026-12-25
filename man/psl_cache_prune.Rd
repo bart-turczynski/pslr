@@ -24,7 +24,9 @@ with its path in \code{bytes_path} and \code{NA} as \code{checksum} and
 including when there is no cache at all. A prune that removes only part of
 what it selected signals an error
 of class \code{pslr_prune_partial_error} whose \code{result} field is this same
-frame, describing what was removed before the failure.
+frame, describing what was removed before the failure. When another process
+is changing the cache, or took over while this one was suspended, the error
+is a \code{pslr_refresh_busy}; try again.
 }
 \description{
 Reclaims cached snapshots that nothing points at any more. The call is

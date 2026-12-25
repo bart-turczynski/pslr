@@ -113,10 +113,10 @@ psl_status()
 #>   No successful check has confirmed these bytes against the source. Run
 #>   psl_refresh() to check.
 #>   snapshot:     active (bundled)
-#>   checksum:     sha256:00dda6fa8406...
+#>   checksum:     sha256:7ecd6f01abce...
 #>   source:       https://publicsuffix.org/list/public_suffix_list.dat
-#>   content date: 2026-09-05 14:17 UTC
-#>   retrieved:    2026-10-05 08:46 UTC
+#>   content date: 2026-12-23 14:21 UTC
+#>   retrieved:    2026-12-25 16:21 UTC
 ```
 
 `psl_refresh()` is the only network path. It sends a conditional request when it

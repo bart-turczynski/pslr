@@ -4,7 +4,7 @@
 # preferences -- are persisted the same way: as a directory of immutable,
 # zero-padded generation files (`00000001.rds`, `00000002.rds`, ...). A write
 # creates a temporary file in the destination directory, writes and closes it,
-# then renames it to a generation name that does not yet exist. Published
+# then links it to a generation name that does not yet exist. Published
 # generation files are never overwritten, because replacing an existing file is
 # not uniformly atomic across platforms. A reader ignores temporary files,
 # validates every candidate, and takes the greatest structurally valid
@@ -50,7 +50,8 @@ psl_reminder_stream_dir <- function() {
 
 # Delete `path` and nothing else. `unlink()` expands wildcards by default, so in
 # a cache folder named `a[1]` it would delete files in a sibling folder `a1`.
-# Every deletion in the cache goes through here. Returns what `unlink()` does.
+# Every deletion in the cache but that of a lock goes through here. Returns what
+# `unlink()` does.
 psl_unlink <- function(path, recursive = FALSE) {
   # Without wildcards `unlink()` leaves a leading `~` alone as well.
   unlink(path.expand(path), recursive = recursive, expand = FALSE)
@@ -290,10 +291,11 @@ psl_write_record <- function(record, path) {
 # `build` receives the generation number the record will be published under, so
 # a record's `generation` field can never disagree with its file name. The
 # record is written to a temporary file in the destination directory, closed,
-# and only then renamed onto a generation name that does not yet exist -- an
-# existing published generation is never a rename target. Returns the published
-# path invisibly.
-psl_store_append <- function(dir, build, validate = NULL) {
+# and only then linked to a generation name that does not yet exist -- an
+# existing published generation is never replaced. `guard` is called right
+# before that and stops when the caller may no longer write. Returns the
+# published path invisibly.
+psl_store_append <- function(dir, build, validate = NULL, guard = \() NULL) {
   if (!is.function(build)) {
     stop("`build` must be a function of the generation number.", call. = FALSE)
   }
@@ -328,7 +330,7 @@ psl_store_append <- function(dir, build, validate = NULL) {
   tmp <- tempfile(pattern = "tmp-", tmpdir = dir, fileext = ".part")
   on.exit(psl_unlink(tmp), add = TRUE)
   psl_write_record(record, tmp)
-  if (!file.rename(tmp, target)) {
+  if (!psl_store_claim(tmp, target, guard)) {
     stop(
       sprintf("Could not publish generation %d in %s.", generation, dir),
       call. = FALSE
@@ -336,6 +338,30 @@ psl_store_append <- function(dir, build, validate = NULL) {
   }
   invisible(target)
 }
+
+# Give a written record its published name, unless that name is taken.
+#
+# A hard link fails when the name exists, where a rename would replace the file.
+# So when a session loses its lock between `guard()` and the link, and another
+# one publishes in the meantime, that one has taken the number and the link
+# fails. Its number is only free again once it is far below the newest one, and
+# a record there is history that nobody reads as current (#23). The `guard()`
+# after the link reports that, and a prune in the meantime. The record stays,
+# because a later one may already build on it.
+#
+# Some file systems have no hard links. There the rename is what is left, and a
+# session suspended right before it can replace the other one's record.
+psl_store_claim <- function(tmp, target, guard) {
+  guard()
+  if (psl_hard_link(tmp, target)) {
+    guard()
+    return(TRUE)
+  }
+  guard()
+  !file.exists(target) && file.rename(tmp, target)
+}
+
+psl_hard_link <- function(from, to) suppressWarnings(file.link(from, to))
 
 # ---------------------------------------------------------------------------
 # Compaction
