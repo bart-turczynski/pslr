@@ -67,7 +67,8 @@ psl_snapshot_verified <- function(checksum) {
 # has to re-derive.
 #
 #   * `path` names validated bytes staged on disk, or `NA` when no body was
-#     accepted (a skip or a `304`);
+#     accepted (a skip or a `304`), and `rules` is what they parsed to, or
+#     `NULL`;
 #   * `publish_snapshot` says whether those bytes still have to become a
 #     snapshot -- `FALSE` when the exact snapshot is already published and
 #     verifies, which is what makes `downloaded_unchanged` create nothing;
@@ -89,6 +90,7 @@ new_psl_refresh_plan <- function(
   previous_checksum = NA_character_,
   checked_at = NA_character_,
   path = NA_character_,
+  rules = NULL,
   publish_snapshot = FALSE,
   publish_state = FALSE,
   select = TRUE,
@@ -108,6 +110,7 @@ new_psl_refresh_plan <- function(
     previous_checksum = previous_checksum,
     checked_at = checked_at,
     path = path,
+    rules = rules,
     publish_snapshot = publish_snapshot,
     publish_state = publish_state,
     select = select,
@@ -125,7 +128,8 @@ new_psl_refresh_plan <- function(
 # Accept a response body, or refuse it. A body must exist, stay inside the
 # documented size ceiling, and parse as a complete PSL under the runtime
 # normalizer; anything else is a refusal BEFORE the bytes are referenced, and
-# the staged file is removed on the way out. Returns the staged path.
+# the staged file is removed on the way out. Returns the parsed rules, so that
+# activating the list does not parse it again.
 psl_accept_body <- function(response, request_url) {
   path <- response$body_path
   usable <- is.character(path) &&
@@ -155,21 +159,18 @@ psl_accept_body <- function(response, request_url) {
       request_url = request_url
     ))
   }
-  valid <- tryCatch(
-    {
-      psl_load_source(path, "downloaded list")
-      TRUE
-    },
-    error = \(cnd) FALSE
+  rules <- tryCatch(
+    psl_load_source(path, "downloaded list"),
+    error = \(cnd) NULL
   )
-  if (!valid) {
+  if (is.null(rules)) {
     psl_unlink(path)
     stop(psl_refresh_validation_error(
       "Refresh refused: the downloaded list is not a valid Public Suffix List.",
       request_url = request_url
     ))
   }
-  path
+  rules
 }
 
 # ---------------------------------------------------------------------------
@@ -353,7 +354,8 @@ psl_downloaded_plan <- function(
 ) {
   psl_check_empty_dots(...)
   response <- fetched$response
-  path <- psl_accept_body(response, request_url)
+  rules <- psl_accept_body(response, request_url)
+  path <- response$body_path
   checksum <- psl_source_checksum(path)
   previous <- psl_state_field(state, "checksum")
   unchanged <- !is.na(previous) && identical(checksum, previous)
@@ -378,6 +380,7 @@ psl_downloaded_plan <- function(
     previous_checksum = previous,
     checked_at = record$checked_at,
     path = path,
+    rules = rules,
     publish_snapshot = !isTRUE(verify(checksum)),
     publish_state = TRUE,
     requests = requests,

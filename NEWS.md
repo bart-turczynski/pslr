@@ -17,6 +17,7 @@
 * `psl_status()` compares the active list with the source it came from, also after a refresh of another source (#17).
 * `psl_version()$retrieved_at` is the first download of the list, also after `psl_refresh(activate = TRUE)` (#17).
 * The reminder suggests `psl_use("cache")` only when that activates the newer list, else `psl_refresh(activate = TRUE)` (#17).
+* `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice (#18).
 
 # pslr 1.2.2
 

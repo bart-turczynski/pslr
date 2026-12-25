@@ -153,13 +153,12 @@ psl_plan_bytes_path <- function(plan) {
 # says, or this one when the commit is about to write that descriptor.
 psl_refresh_engine <- function(plan) {
   path <- psl_plan_bytes_path(plan)
-  rules <- if (is.na(plan$path)) {
+  # Accepting a response already parsed these exact bytes. A skip or a `304`
+  # parsed nothing yet.
+  rules <- if (is.null(plan$rules)) {
     psl_load_source(path, "cache")
   } else {
-    # Accepting the response already parsed these exact bytes and emitted any
-    # duplicate-rule warning; re-parsing them to build the engine must not
-    # repeat it, or one refresh would warn twice about one list.
-    suppressWarnings(psl_load_source(path, "cache"))
+    plan$rules
   }
   known <- psl_kept_descriptor(plan$checksum, path)
   new_psl_engine(psl_cached_list(
