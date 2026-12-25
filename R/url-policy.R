@@ -26,8 +26,7 @@
 # before a validator is forwarded and before any response body is accepted.
 #
 # Every rejection is signaled as `pslr_refresh_url_policy_error` and every
-# message interpolates a URL only after `psl_redact_url()` has removed any
-# userinfo the caller supplied.
+# message shows a URL only as `psl_redact_url()` allows it.
 
 # ---------------------------------------------------------------------------
 # Limits
@@ -41,10 +40,12 @@ psl_max_redirects <- 5L
 
 # Raise a URL-policy error whose message names the offending URL. `template`
 # takes exactly one `%s`, and the URL reaches it only through the redactor, so
-# no diagnostic can print a credential a caller embedded.
+# no diagnostic can print a credential a caller embedded. A URL the redactor
+# will not show is "the URL".
 psl_url_policy_stop <- function(template, url) {
+  shown <- psl_redact_url(url)
   stop(psl_refresh_url_policy_error(
-    sprintf(template, psl_redact_url(url)),
+    sprintf(template, if (is.na(shown)) "the URL" else shown),
     request_url = url
   ))
 }
@@ -167,6 +168,16 @@ psl_url_text <- function(url) {
   if (valid && !is.na(nchar(url, allowNA = TRUE))) url else NA_character_
 }
 
+# Is `url` a source identity: a URL the policy accepts, already normalized? The
+# cache records hold no other, so one that names anything else is damaged.
+psl_is_source_url <- function(url) {
+  normalized <- tryCatch(
+    psl_normalize_source_url(url),
+    pslr_refresh_url_policy_error = \(cnd) NULL
+  )
+  identical(normalized, url)
+}
+
 # Accept one refresh source URL and return its normalized form: the source
 # identity. Anything the policy rejects raises here, before a request is built.
 psl_normalize_source_url <- function(url) {
@@ -185,7 +196,7 @@ psl_normalize_source_url <- function(url) {
   }
   if (grepl("[[:cntrl:][:space:]]", url)) {
     psl_url_policy_stop(
-      "Refresh refused: the URL %s contains whitespace or control characters.",
+      "Refresh refused: %s contains whitespace or control characters.",
       url
     )
   }
@@ -255,15 +266,16 @@ psl_redirect_target <- function(current_url, location) {
   } else if (startsWith(location, "/")) {
     paste0(psl_url_origin(current_url), location)
   } else {
-    psl_url_policy_stop(
-      "Refresh refused: the redirect target %s is not an absolute URL.",
-      location
-    )
+    # Text without a scheme is never shown: it can start with a login.
+    stop(psl_refresh_url_policy_error(
+      "Refresh refused: the redirect target is not an absolute URL.",
+      request_url = current_url
+    ))
   }
   target <- psl_normalize_source_url(target)
   if (!psl_same_origin(target, current_url)) {
     psl_url_policy_stop(
-      "Refresh refused: the redirect target %s is not same-origin.",
+      "Refresh refused: %s, the redirect target, is not same-origin.",
       target
     )
   }

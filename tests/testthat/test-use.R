@@ -111,3 +111,32 @@ test_that("switching lists clears the match-result cache", {
   psl_use("path", path = bundled_dat_path())
   expect_identical(active_cache()$n, 0L)
 })
+
+test_that("an address given as a file or a host keeps its login private", {
+  local_pslr_clean()
+  not_urls <- data.frame(
+    rule = "a",
+    canonical_rule = "a.com",
+    kind = "normal",
+    section = "icann",
+    labels = 1L
+  )
+  as_list <- withr::local_tempfile()
+  for (url in c(secret_urls, "https://user:secret@e.test/")) {
+    writeLines(c("// ===BEGIN ICANN DOMAINS===", url), as_list)
+    calls <- list(
+      \() psl_use("path", path = url),
+      \() psl_use("path", path = as_list),
+      \() psl_use(url),
+      \() psl_engine("path", path = url),
+      \() psl_diff("bundled", url),
+      \() psl_diff("bundled", transform(not_urls, canonical_rule = url)),
+      \() psl_diff("bundled", transform(not_urls, kind = url)),
+      \() registrable_domain(url, invalid = "error")
+    )
+    for (call in calls) {
+      cnd <- expect_error(suppressWarnings(call()))
+      expect_no_match(condition_text(cnd), "secret")
+    }
+  }
+})

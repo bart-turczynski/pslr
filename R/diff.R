@@ -65,7 +65,7 @@ psl_diff_table_column <- function(x, column, arg, values = NULL) {
       sprintf(
         "column `%s` has the unsupported value \"%s\"; expected one of: %s.",
         column,
-        bad,
+        trunc_for_msg(bad),
         toString(paste0("\"", values, "\""))
       )
     )
@@ -90,7 +90,7 @@ psl_diff_check_markers <- function(canonical_rule, kind, arg) {
           "`kind` \"%s\"."
         ),
         i,
-        canonical_rule[[i]],
+        trunc_for_msg(canonical_rule[[i]]),
         kind[[i]]
       )
     )
@@ -194,7 +194,7 @@ psl_diff_source_snapshot <- function(x, arg) {
           "is \"%s\", which is neither \"bundled\", \"cache\", nor an ",
           "existing PSL source file."
         ),
-        x
+        psl_redact_path(x)
       )
     )
   }

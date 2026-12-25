@@ -229,7 +229,7 @@ psl_build_rule_record <- function(token, section, number) {
   normalized <- punycoder::host_normalize(parsed$literal)
   if (is.na(normalized)) {
     psl_parse_abort(
-      sprintf("rule '%s' could not be canonicalized", token),
+      sprintf("rule '%s' could not be canonicalized", psl_redact_text(token)),
       number
     )
   }
@@ -348,7 +348,10 @@ read_psl_file <- function(path) {
     psl_parse_abort("`path` must be a single file path")
   }
   if (!file.exists(path)) {
-    psl_parse_abort(sprintf("PSL source file not found: %s", path))
+    psl_parse_abort(sprintf(
+      "PSL source file not found: %s",
+      psl_redact_path(path)
+    ))
   }
   # `encoding = "UTF-8"` on readLines() DECLARES the bytes are UTF-8 and marks
   # the result accordingly; it does not transcode. A `file(encoding = "UTF-8")`

@@ -21,6 +21,9 @@
 * `psl_use("cache")` stops with an error, instead of switching lists first, when another process deletes the list meanwhile (#17).
 * `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice (#18).
 * `psl_diff()` refuses a rule table with a final dot (`com.`) or a one-label exception (`!com`), as the parser does (#19).
+* On R 4.1, an address, host or rule that is not valid UTF-8 gets an error that does not quote it (#24).
+* No error quotes an address that may hold a login: a refused `user:password@host`, also as a host or a file path, is not shown (#25).
+* A cache record that names an address with a login counts as damaged (#25).
 
 # pslr 1.2.2
 

@@ -253,6 +253,41 @@ test_that("a valid URL is accepted in whatever encoding it is marked with", {
   }
 })
 
+test_that("a refused address never brings its login into the error", {
+  # Accepted, because the URL grammar sees no login in them: the first has the
+  # host "user" and the port 1, the second has the other address as its path.
+  accepted <- c(
+    "https://user:1/secret@e.test/",
+    "https://e.test/https://user:secret@f.test/"
+  )
+  for (url in c(
+    setdiff(secret_urls, accepted),
+    "https://user:secret@e.test/"
+  )) {
+    cnd <- expect_error(
+      psl_normalize_source_url(url),
+      class = "pslr_refresh_url_policy_error"
+    )
+    expect_no_match(condition_text(cnd), "secret")
+    expect_no_match(condition_text(cnd), "user")
+  }
+  for (url in accepted) {
+    cnd <- psl_refresh_transport_error("Failed.", "dns", request_url = url)
+    expect_identical(cnd$request_url, NA_character_)
+  }
+})
+
+test_that("a refused redirect target never brings its login into the error", {
+  current <- "https://lists.test/list.dat"
+  for (url in c(secret_urls, "secret", "https://user:secret@f.test/")) {
+    cnd <- expect_error(
+      psl_redirect_target(current, url),
+      class = "pslr_refresh_url_policy_error"
+    )
+    expect_no_match(condition_text(cnd), "secret")
+  }
+})
+
 test_that("a non-string URL is rejected", {
   expect_error(psl_normalize_source_url(NA_character_), "single non-empty")
   expect_error(psl_normalize_source_url(""), "single non-empty")

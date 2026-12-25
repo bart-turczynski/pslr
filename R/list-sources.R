@@ -17,7 +17,10 @@
 psl_load_source <- function(path, what = "list") {
   size <- file.size(path)
   if (is.na(size)) {
-    stop(sprintf("%s source file not readable: %s", what, path), call. = FALSE)
+    stop(
+      sprintf("%s source file not readable: %s", what, psl_redact_path(path)),
+      call. = FALSE
+    )
   }
   max_bytes <- psl_max_source_bytes()
   if (size > max_bytes) {
@@ -234,7 +237,10 @@ path_snapshot <- function(path) {
     )
   }
   if (!file.exists(path)) {
-    stop(sprintf("PSL source file not found: %s", path), call. = FALSE)
+    stop(
+      sprintf("PSL source file not found: %s", psl_redact_path(path)),
+      call. = FALSE
+    )
   }
   rules <- psl_load_source(path, "custom path list")
   meta <- psl_meta(

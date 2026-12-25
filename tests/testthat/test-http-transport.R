@@ -900,3 +900,19 @@ test_that("a response byte count is a single whole number, never unknown", {
     )
   }
 })
+
+test_that("a libcurl message never brings a proxy login into the error", {
+  # libcurl reads https_proxy from the environment and can quote it.
+  request <- new_psl_transport_request(
+    "https://e.test/list.dat",
+    withr::local_tempfile()
+  )
+  failure <- simpleError(
+    "Unsupported proxy syntax in 'http://user:secret@proxy.test:x'"
+  )
+  cnd <- expect_error(
+    psl_curl_failed(failure, request),
+    class = "pslr_refresh_transport_error"
+  )
+  expect_no_match(condition_text(cnd), "secret")
+})

@@ -347,7 +347,12 @@ psl_snapshot_fields <- list(
     message = "must be a UTC RFC 3339 timestamp"
   ),
   commit = psl_schema_field("character", optional = TRUE),
-  origin_url = psl_schema_field("character", optional = TRUE),
+  origin_url = psl_schema_field(
+    "character",
+    optional = TRUE,
+    check = \(v) psl_is_source_url(v),
+    message = "must be a normalized https URL"
+  ),
   parser = psl_schema_field("character"),
   normalization_profile = psl_schema_field("character"),
   unicode_version = psl_schema_field("character"),
@@ -449,9 +454,23 @@ psl_source_state_fields <- list(
     check = \(v) v >= 1L,
     message = "must be a positive generation number"
   ),
-  request_url = psl_schema_field("character"),
-  effective_url = psl_schema_field("character", optional = TRUE),
-  validator_url = psl_schema_field("character", optional = TRUE),
+  request_url = psl_schema_field(
+    "character",
+    check = \(v) psl_is_source_url(v),
+    message = "must be a normalized https URL"
+  ),
+  effective_url = psl_schema_field(
+    "character",
+    optional = TRUE,
+    check = \(v) psl_is_source_url(v),
+    message = "must be a normalized https URL"
+  ),
+  validator_url = psl_schema_field(
+    "character",
+    optional = TRUE,
+    check = \(v) psl_is_source_url(v),
+    message = "must be a normalized https URL"
+  ),
   checksum = psl_schema_field(
     "character",
     optional = TRUE,
@@ -562,7 +581,12 @@ psl_selection_fields <- list(
     check = psl_valid_sha256_ref,
     message = "must be a \"sha256:<hex>\" identity"
   ),
-  request_url = psl_schema_field("character", optional = TRUE),
+  request_url = psl_schema_field(
+    "character",
+    optional = TRUE,
+    check = \(v) psl_is_source_url(v),
+    message = "must be a normalized https URL"
+  ),
   selected_at = psl_schema_field(
     "character",
     optional = TRUE,

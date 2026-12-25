@@ -25,29 +25,65 @@
 # URL redaction
 # ---------------------------------------------------------------------------
 
-# Remove any userinfo from a URL before it is interpolated into a message or
-# stored on a condition. Full URL policy lives in the URL layer; this is the
-# last-line guarantee that a credential a caller supplied never reaches a
-# printed error. Over-long values are truncated so a pathological URL cannot
-# turn an error into a wall of text. A URL that is not valid text is `NA`: the
-# match below fails on one, with a message that can quote it.
+# `url` as an error may show it: scheme, host, port and path, with any userinfo
+# replaced. `NA` when it might hold a login where this cannot tell, and then no
+# message or condition shows any of it (#25). That is every URL which is not
+# valid text, does not parse or has no usable host, such as "user:secret@host",
+# and one with an "@" behind the host, which is where a password with an
+# unescaped "/", "?" or "#" ends up. A query and a fragment are always left out.
+# Full URL policy lives in the URL layer; this is the last-line guarantee for
+# whatever reaches an error. Over-long values are truncated so a pathological
+# URL cannot turn an error into a wall of text.
 psl_redact_url <- function(url) {
   if (!is.character(url) || length(url) != 1L || is.na(url)) {
     return(NA_character_)
   }
   url <- psl_url_text(url)
-  if (is.na(url)) {
+  if (is.na(url) || grepl("[[:cntrl:][:space:]]", url)) {
     return(NA_character_)
   }
-  redacted <- sub(
-    "^([A-Za-z][A-Za-z0-9+.-]*://)[^/?#]*@",
-    "\\1<redacted>@",
-    url
-  )
+  parts <- psl_parse_absolute_url(url)
+  if (is.null(parts)) {
+    return(NA_character_)
+  }
+  authority <- psl_redact_authority(parts$authority)
+  behind_host <- paste0(parts$path, parts$query, parts$fragment)
+  if (is.na(authority) || grepl("@|%40", behind_host)) {
+    return(NA_character_)
+  }
+  redacted <- paste0(parts$scheme, "://", authority, parts$path)
   if (nchar(redacted) > 2048L) {
     redacted <- paste0(substr(redacted, 1L, 2045L), "...")
   }
   redacted
+}
+
+# Host and port, behind a stand-in for any userinfo. `NA` without a usable host.
+psl_redact_authority <- function(authority) {
+  host <- sub("^.*@", "", authority)
+  split <- psl_split_authority(host)
+  if (is.null(split) || !psl_valid_url_host(split$host)) {
+    return(NA_character_)
+  }
+  if (identical(host, authority)) host else paste0("<redacted>@", host)
+}
+
+# `text` as an error may show it, for text that should be a host or a rule but
+# may be an address: neither has an "@" or a "://".
+psl_redact_text <- function(text) {
+  if (!grepl("@|%40|://", text, useBytes = TRUE)) {
+    return(text)
+  }
+  shown <- psl_redact_url(text)
+  if (is.na(shown)) "<not shown, may hold a login>" else shown
+}
+
+# The same for a file path, where an "@" can be part of a folder name. A login
+# is in the first component, or behind a colon other than a drive's.
+psl_redact_path <- function(path) {
+  rest <- sub("^[A-Za-z]:[/\\\\]", "/", path, useBytes = TRUE)
+  address <- "://|^//.*(@|%40)|:.*(@|%40)|^[^/\\\\]*(@|%40)"
+  if (grepl(address, rest, useBytes = TRUE)) psl_redact_text(path) else path
 }
 
 # ---------------------------------------------------------------------------
