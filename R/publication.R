@@ -64,6 +64,28 @@ psl_read_snapshot_descriptor <- function(checksum) {
   if (ok) record else NULL
 }
 
+# Which upstream list a published snapshot is: its `content_date` and `commit`,
+# each `NA` when unknown. The descriptor records both. One published by pslr
+# 1.2.x records neither, and descriptors are never rewritten, so for that one
+# they are read from the stored list -- once its bytes are proven to be the
+# bytes that were published.
+psl_snapshot_provenance <- function(checksum) {
+  unknown <- list(content_date = NA_character_, commit = NA_character_)
+  descriptor <- psl_read_snapshot_descriptor(checksum)
+  if (is.null(descriptor)) {
+    return(unknown)
+  }
+  recorded <- descriptor[names(unknown)]
+  if (!all(is.na(recorded))) {
+    return(recorded)
+  }
+  bytes <- psl_snapshot_bytes_path(checksum)
+  if (!file.exists(bytes) || !psl_verify_checksum(bytes, checksum)) {
+    return(unknown)
+  }
+  psl_read_list_header(bytes)
+}
+
 # Classify a published snapshot without reparsing the list: `ok`, `missing`
 # (bytes or descriptor absent), `checksum_mismatch` (bytes present but not the
 # bytes the name claims), or `unknown_schema` (a descriptor this release cannot

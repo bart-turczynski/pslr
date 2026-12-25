@@ -347,6 +347,177 @@ test_that("a future content date reports an unknown snapshot age", {
   expect_false(is.na(status$content_date))
 })
 
+# ---------------------------------------------------------------------------
+# The bundled list against the official download
+# ---------------------------------------------------------------------------
+
+# Publish a list naming this upstream version as the last thing the official
+# address served, `days` ago, and report the bundled list's status.
+status_after_download <- function(version = NULL, commit = NULL, days = 1) {
+  local_pslr_clean(parent.frame())
+  path <- write_test_list(header = upstream_header(version, commit))
+  header <- psl_read_list_header(path)
+  published <- psl_with_publish_lock(psl_publish_snapshot(
+    path,
+    content_date = header$content_date,
+    commit = header$commit
+  ))
+  publish_status_source(
+    published$checksum,
+    checked_at = psl_format_time(status_now - days * 86400)
+  )
+  status <- psl_status("bundled", now = status_now)
+  expect_identical(status$source_checksum, published$checksum)
+  status
+}
+
+test_that("a download of the bundled commit is the bundled list", {
+  same <- pslr_bundled$meta$commit
+  status <- status_after_download("2026-09-05_14-17-12_UTC", same)
+  expect_identical(status$state, "confirmed_current")
+  expect_false(status$checksum == status$source_checksum)
+  expect_match(status_lines(status), "The source confirmed this list 1.0 days")
+
+  status <- status_after_download("2026-09-05_14-17-12_UTC", same, days = 9)
+  expect_identical(status$state, "check_due")
+  # The commit alone decides that: neither a missing nor another date does.
+  status <- status_after_download(NULL, same)
+  expect_identical(status$state, "confirmed_current")
+  status <- status_after_download("2020-01-01_00-00-00_UTC", same)
+  expect_identical(status$state, "confirmed_current")
+})
+
+test_that("only a download newer than the bundled list is an update", {
+  other <- strrep("0a", 20L)
+  bundled_at <- psl_parse_list_date(pslr_bundled$meta$list_date)
+  spell <- \(at) format(at, "%Y-%m-%d_%H-%M-%S_UTC", tz = "UTC")
+
+  older <- status_after_download(spell(bundled_at - 1), other)
+  expect_identical(older$state, "never_checked")
+  expect_not_called_outdated(older)
+  expect_match(status_lines(older), "Run\\s+psl_refresh\\(\\)\\s+to\\s+check")
+  # The date is enough on its own.
+  older <- status_after_download(spell(bundled_at - 1))
+  expect_identical(older$state, "never_checked")
+
+  newer <- status_after_download(spell(bundled_at + 1), other)
+  expect_identical(newer$state, "update_available")
+  expect_match(status_lines(newer), "found a newer list")
+  # Another commit of the same second is not from before the bundled one.
+  level <- status_after_download(spell(bundled_at), other)
+  expect_identical(level$state, "update_available")
+})
+
+test_that("a download without usable version lines compares by checksum", {
+  other <- strrep("0a", 20L)
+  for (header in list(
+    list(NULL, NULL),
+    list("some time in 2020", NULL),
+    list("some time in 2020", "abc"),
+    list(NULL, other)
+  )) {
+    status <- status_after_download(header[[1L]], header[[2L]])
+    expect_identical(status$state, "update_available")
+  }
+  # The very bytes of the bundled list, which carry neither line.
+  local_pslr_clean()
+  path <- tempfile(fileext = ".dat")
+  file.copy(bundled_dat_path(), path)
+  checksum <- psl_with_publish_lock(psl_publish_snapshot(path))$checksum
+  publish_status_source(
+    checksum,
+    checked_at = psl_format_time(status_now - 86400)
+  )
+  status <- psl_status("bundled", now = status_now)
+  expect_identical(status$state, "confirmed_current")
+})
+
+test_that("two downloads from one address compare by checksum alone", {
+  # A mirror could change rules and keep the commit line, so the lines decide
+  # nothing here, not even that the later download names an older version.
+  local_pslr_clean()
+  same <- upstream_header("2026-09-05_14-17-12_UTC", strrep("0a", 20L))
+  old <- upstream_header("2020-01-01_00-00-00_UTC", strrep("1b", 20L))
+  publish <- function(path) {
+    header <- psl_read_list_header(path)
+    psl_with_publish_lock(psl_publish_snapshot(
+      path,
+      content_date = header$content_date,
+      commit = header$commit
+    ))$checksum
+  }
+  selected <- publish(write_test_list(header = same))
+  publish_status_selection(selected)
+  for (path in c(
+    write_test_list("changed.example", header = same),
+    write_test_list("changed.example", header = old)
+  )) {
+    observed <- publish(path)
+    publish_status_source(
+      observed,
+      checked_at = psl_format_time(status_now - 86400)
+    )
+    status <- psl_status("cache", now = status_now)
+    expect_identical(status$state, "update_available")
+  }
+})
+
+test_that("a refresh stores the date and commit the download names", {
+  local_pslr_clean()
+  commit <- strrep("0a", 20L)
+  path <- write_test_list(
+    header = upstream_header("2026-12-23_14-22-00_UTC", commit)
+  )
+  local_fake_transport(list(list(path = path)))
+  result <- psl_refresh()
+  expect_identical(result$snapshot$content_date, "2026-12-23T14:22:00Z")
+  expect_identical(result$snapshot$commit, commit)
+
+  at <- as.POSIXct("2026-12-23 14:22:00", tz = "UTC")
+  expect_identical(psl_status("cache")$content_date, at)
+  row <- psl_snapshots()
+  expect_identical(row$content_date[row$checksum == result$checksum], at)
+})
+
+test_that("a list saved without its date and commit is read for them", {
+  # pslr 1.2.x stored neither, and a descriptor is never rewritten.
+  local_pslr_clean()
+  at <- as.POSIXct("2020-01-01 00:00:00", tz = "UTC")
+  path <- write_test_list(header = upstream_header("2020-01-01_00-00-00_UTC"))
+  checksum <- psl_with_publish_lock(psl_publish_snapshot(path))$checksum
+  expect_identical(
+    psl_read_snapshot_descriptor(checksum)$content_date,
+    NA_character_
+  )
+  publish_status_selection(checksum)
+  publish_status_source(
+    checksum,
+    checked_at = psl_format_time(status_now - 86400)
+  )
+  dated <- function() {
+    row <- psl_snapshots()
+    row$content_date[row$checksum == checksum]
+  }
+  expect_identical(psl_status("cache", now = status_now)$content_date, at)
+  expect_identical(dated(), at)
+  expect_identical(
+    psl_status("bundled", now = status_now)$state,
+    "never_checked"
+  )
+
+  # Changed bytes are not the list that was saved, so they say nothing -- and
+  # the same number of bytes hides the change from a size check.
+  bytes <- psl_snapshot_bytes_path(checksum)
+  writeLines(sub("2020-01", "2030-01", readLines(bytes), fixed = TRUE), bytes)
+  expect_true(is.na(dated()))
+  expect_identical(
+    psl_status("bundled", now = status_now)$state,
+    "update_available"
+  )
+  unlink(bytes)
+  expect_true(is.na(dated()))
+})
+
 test_that("inspection writes nothing to the cache directory", {
   cache <- local_pslr_clean()
   seed_confirmed_cache(days = 9)

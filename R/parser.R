@@ -342,3 +342,49 @@ read_psl_file <- function(path) {
   lines <- readLines(path, warn = FALSE, encoding = "UTF-8")
   parse_psl_lines(lines)
 }
+
+# ---------------------------------------------------------------------------
+# The upstream version lines
+# ---------------------------------------------------------------------------
+
+# The official download starts with two comment lines the upstream repository
+# does not carry:
+#
+#   // VERSION: 2026-12-23_14-22-00_UTC
+#   // COMMIT: fb7b2f6c14cfb03225337305b59adbc9a0fadc1e
+#
+# They say which upstream list the bytes are, which their checksum cannot.
+psl_version_line_re <- paste0(
+  "^// VERSION: ",
+  "([0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2})_UTC[ \t]*$"
+)
+psl_commit_line_re <- "^// COMMIT: ([0-9a-f]{40})[ \t]*$"
+
+# How many lines from the top may hold them. They are lines 8 and 9 today.
+psl_list_header_lines <- 50L
+
+# The one value `re` captures from `lines`, or `NA` when no line matches or
+# more than one does: two versions say nothing about which list this is.
+psl_list_line_value <- function(lines, re) {
+  hit <- grep(re, lines, value = TRUE, useBytes = TRUE)
+  if (length(hit) == 1L) sub(re, "\\1", hit, useBytes = TRUE) else NA_character_
+}
+
+# The upstream date and commit a downloaded list names in the comment block
+# above its first section, as descriptor fields. A missing or malformed line is
+# `NA`, never an error: a list without these lines is as valid as one with them.
+psl_read_list_header <- function(path) {
+  lines <- readLines(path, n = psl_list_header_lines, warn = FALSE)
+  body <- grep("^//[[:space:]]*===|^[^/[:space:]]", lines, useBytes = TRUE)
+  if (length(body)) {
+    lines <- lines[seq_len(body[[1L]] - 1L)]
+  }
+  version <- psl_list_line_value(lines, psl_version_line_re)
+  date <- psl_format_time(
+    as.POSIXct(version, format = "%Y-%m-%d_%H-%M-%S", tz = "UTC")
+  )
+  list(
+    content_date = if (psl_valid_rfc3339(date)) date else NA_character_,
+    commit = psl_list_line_value(lines, psl_commit_line_re)
+  )
+}

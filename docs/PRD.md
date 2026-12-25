@@ -535,9 +535,15 @@ validated `200` or a usable `304` may *establish* remote freshness.
 - reports `state` by this precedence: `missing` (requested cache selection does
   not exist), `unknown` (local state corrupt, ambiguous, or clock-skewed),
   `untracked` (no applicable remote source), `update_available` (a successful
-  check observed a different source checksum), `never_checked` (source known,
+  check found a newer list at the source), `never_checked` (source known,
   never confirmed), `check_due` (confirmed, but the retained reminder interval
   has elapsed), `confirmed_current` (confirmed, interval not elapsed);
+- compares lists downloaded from one address by checksum, where a different one
+  is newer. The bundled list is compared with the official download by the
+  `COMMIT` and `VERSION` lines that only the download carries: the same commit is
+  the same list, and a download dated before the bundled list is no update and
+  leaves it `never_checked`. A missing or malformed line leaves the checksum to
+  decide;
 - never derives `update_available` from elapsed time. Elapsed time alone is
   `check_due`, which is advice about local knowledge, not evidence about
   upstream;

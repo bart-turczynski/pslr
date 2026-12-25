@@ -382,9 +382,9 @@ psl_downloaded_plan <- function(
     publish_state = TRUE,
     requests = requests,
     state = record,
-    descriptor = list(
-      origin_url = fetched$effective_url,
-      first_retrieved_at = stamp
+    descriptor = c(
+      psl_read_list_header(path),
+      list(origin_url = fetched$effective_url, first_retrieved_at = stamp)
     )
   )
 }

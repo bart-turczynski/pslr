@@ -241,7 +241,7 @@ psl_snapshots_cache_location <- function(checksum, verify) {
   list(
     path = if (present) bytes else NA_character_,
     size = if (present) as.integer(file.size(bytes)) else descriptor$size,
-    content_date = descriptor$content_date,
+    content_date = psl_snapshot_provenance(checksum)$content_date,
     first_retrieved_at = descriptor$first_retrieved_at,
     origin_url = descriptor$origin_url,
     normalization_profile = descriptor$normalization_profile,

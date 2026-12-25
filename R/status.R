@@ -7,9 +7,9 @@
 # Three rules shape everything below.
 #
 #   1. ELAPSED TIME IS NOT AN UPDATE. `update_available` means a successful
-#      prior check observed a DIFFERENT checksum for the source. Age alone is
-#      only ever `check_due`, which is offline advice. The print method is held
-#      to the same standard: it never turns an age into "outdated".
+#      prior check found a NEWER list at the source. Age alone is only ever
+#      `check_due`, which is offline advice. The print method is held to the
+#      same standard: it never turns an age into "outdated".
 #   2. UNPROVABLE STATE IS `unknown`, NOT AN ERROR. A corrupt selection, an
 #      unreadable source stream, bytes that no longer match their checksum, an
 #      ambiguous association, or a backwards clock all degrade to `unknown`
@@ -197,7 +197,7 @@ psl_status_cache_snapshot <- function(checksum, fallback = NA_character_) {
   psl_status_snapshot_fields(
     "cache",
     checksum,
-    content_date = psl_parse_list_date(descriptor$content_date),
+    content_date = psl_as_time(psl_snapshot_provenance(checksum)$content_date),
     retrieved_at = psl_as_time(descriptor$first_retrieved_at)
   )
 }
@@ -391,7 +391,7 @@ psl_status_interval <- function() {
 # The freshness claim for a snapshot that IS associated with a source. Order
 # here is the normative precedence: unknown, then update_available, then
 # never_checked, then check_due, then confirmed_current.
-psl_status_claim <- function(checksum, source, now, interval) {
+psl_status_claim <- function(inspected, source, now, interval) {
   record <- source$record
   fields <- list(request_url = source$request_url)
   if (is.null(record) || is.na(psl_as_time(record$checked_at))) {
@@ -428,18 +428,46 @@ psl_status_claim <- function(checksum, source, now, interval) {
       )
     ))
   }
-  c(fields, list(state = psl_status_confirmed(checksum, fields)))
+  c(fields, list(state = psl_status_confirmed(inspected, fields)))
 }
 
-# The three states that a readable, unskewed source record can produce.
-psl_status_confirmed <- function(checksum, fields) {
-  if (!identical(fields$source_checksum, checksum)) {
-    "update_available"
-  } else if (isTRUE(fields$check_due)) {
-    "check_due"
-  } else {
-    "confirmed_current"
+# The states that a readable, unskewed source record can produce.
+psl_status_confirmed <- function(inspected, fields) {
+  switch(
+    psl_status_compare(inspected, fields$source_checksum),
+    newer = "update_available",
+    # The check saw a list from before this one, so it confirmed nothing.
+    older = "never_checked",
+    same = if (isTRUE(fields$check_due)) "check_due" else "confirmed_current"
+  )
+}
+
+# How the list last observed at a source relates to the inspected one: `same`,
+# `newer`, or `older`. Lists downloaded from one address are told apart by
+# checksum alone, and what the address served last is the newer one.
+psl_status_compare <- function(inspected, observed) {
+  if (identical(observed, inspected$checksum)) {
+    return("same")
   }
+  if (identical(inspected$kind, "bundled")) {
+    return(psl_status_compare_bundled(observed))
+  }
+  "newer"
+}
+
+# The bundled list comes from the upstream repository and the official address
+# adds two lines to it, so their checksums never match. The commit those lines
+# name decides whether it is the same list, and their date whether the download
+# is from before it. Without them only the checksums are left, and those differ.
+psl_status_compare_bundled <- function(observed) {
+  meta <- pslr_bundled$meta
+  seen <- psl_snapshot_provenance(observed)
+  if (!is.na(seen$commit) && identical(seen$commit, meta$commit)) {
+    return("same")
+  }
+  earlier <- psl_as_time(seen$content_date) <
+    psl_parse_list_date(meta$list_date)
+  if (isTRUE(earlier)) "older" else "newer"
 }
 
 # Combine the snapshot half and the source half into the resolved row fields.
@@ -467,7 +495,7 @@ psl_status_resolve <- function(inspected, source, now, interval) {
   if (is.na(source$request_url)) {
     return(c(base, list(state = "untracked")))
   }
-  c(base, psl_status_claim(inspected$checksum, source, now, interval))
+  c(base, psl_status_claim(inspected, source, now, interval))
 }
 
 # The injectable clock argument: a single non-missing time.
@@ -502,11 +530,11 @@ psl_status_now <- function(now) {
 #'     by clock skew; `message` carries the remediation.}
 #'   \item{`untracked`}{The snapshot has no applicable remote source, so no
 #'     freshness claim can be made about it.}
-#'   \item{`update_available`}{A successful earlier check observed a
-#'     *different* checksum for the source. This is an observation, never an
-#'     inference from age.}
+#'   \item{`update_available`}{A successful earlier check found a *newer* list
+#'     at the source. This is an observation, never an inference from age.}
 #'   \item{`never_checked`}{The source is known but nothing has ever confirmed
-#'     the snapshot against it.}
+#'     the snapshot against it. This includes a bundled list that is newer than
+#'     the last download.}
 #'   \item{`check_due`}{The snapshot was confirmed current, but the retained
 #'     reminder interval (7 days by default) has since elapsed. This is offline
 #'     advice, not evidence that anything upstream changed.}
@@ -516,6 +544,13 @@ psl_status_now <- function(now) {
 #'
 #' Elapsed time alone never produces `"update_available"`: an interval that has
 #' passed is `"check_due"` and nothing more.
+#'
+#' Two lists downloaded from one address are compared by checksum. The bundled
+#' list is compared with the official download by the upstream commit and date
+#' that download names, because the official address adds those two lines and
+#' the checksums therefore never match. So the bundled list can be
+#' `"confirmed_current"` while `source_checksum` differs from `checksum`. A
+#' download without these lines is compared by checksum.
 #'
 #' @param snapshot Which snapshot to inspect: `"active"` (the list active in
 #'   this session), `"cache"` (the snapshot `psl_use("cache")` would resolve
@@ -567,8 +602,8 @@ psl_status <- function(snapshot = "active", ..., now = psl_now()) {
 # ---------------------------------------------------------------------------
 
 # One headline per state. The wording is the contract: no state is ever
-# described as "outdated", and only an observed checksum difference is ever
-# described as an available update.
+# described as "outdated", and only an observed newer list is ever described as
+# an available update.
 psl_status_headlines <- c(
   missing = "No cached snapshot.",
   unknown = "Freshness unknown.",
@@ -609,7 +644,7 @@ psl_status_detail <- function(x) {
       "claim can be made about them."
     ),
     update_available = paste(
-      "The last successful check observed different bytes for this source.",
+      "The last successful check found a newer list at this source.",
       "Run psl_refresh(activate = TRUE) to fetch and use them."
     ),
     never_checked = paste(
@@ -618,13 +653,13 @@ psl_status_detail <- function(x) {
     ),
     check_due = sprintf(
       paste(
-        "The source last confirmed these bytes %s ago and the reminder",
+        "The source last confirmed this list %s ago and the reminder",
         "interval has since elapsed. Run psl_refresh() to check again."
       ),
       psl_status_days(x$check_age_days)
     ),
     confirmed_current = sprintf(
-      "The source confirmed these exact bytes %s ago.",
+      "The source confirmed this list %s ago.",
       psl_status_days(x$check_age_days)
     )
   )

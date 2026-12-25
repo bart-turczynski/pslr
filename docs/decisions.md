@@ -427,8 +427,10 @@ oversized-no-evict refinement).
 exact source bytes) strictly apart from mutable knowledge about a remote
 endpoint (an append-only source-state stream). Snapshot age may *recommend* a
 check — the `check_due` state — but only a validated `200` or a usable `304` may
-*establish* remote freshness, and only an observed checksum difference produces
-`update_available`. `psl_refresh()` becomes a conditional revalidation with four
+*establish* remote freshness, and only an observed newer list produces
+`update_available` (until 1.3.0: any checksum difference; the bundled list and
+the official download can never share a checksum, so the upstream commit and
+date decide between those two, #10). `psl_refresh()` becomes a conditional revalidation with four
 named outcomes, `psl_reminder()` carries the opt-in nudge, `psl_snapshots()`
 inventories what is stored, and `psl_cache_prune()` reclaims what nothing
 references.

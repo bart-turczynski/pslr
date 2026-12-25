@@ -7,13 +7,19 @@ bundled_dat_path <- function() {
 
 # A complete but minimal PSL, written to a temporary file. `extra` adds ICANN
 # rules, which is how a test produces upstream bytes that differ from the
-# bundled fixture without touching the network.
-write_test_list <- function(extra = character(), path = NULL) {
+# bundled fixture without touching the network. `header` adds lines above the
+# first section, where the official download names its version and commit.
+write_test_list <- function(
+  extra = character(),
+  path = NULL,
+  header = character()
+) {
   if (is.null(path)) {
     path <- tempfile("pslr-list-", fileext = ".dat")
   }
   writeLines(
     c(
+      header,
       "// ===BEGIN ICANN DOMAINS===",
       "com",
       "co.uk",
@@ -26,6 +32,16 @@ write_test_list <- function(extra = character(), path = NULL) {
     path
   )
   path
+}
+
+# The two lines the official download adds to the upstream list.
+upstream_header <- function(version = NULL, commit = NULL) {
+  c(
+    "// This Source Code Form is subject to the terms of the MPL.",
+    "",
+    if (!is.null(version)) paste0("// VERSION: ", version),
+    if (!is.null(commit)) paste0("// COMMIT: ", commit)
+  )
 }
 
 # One field of a transport step, with its default.

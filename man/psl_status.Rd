@@ -64,11 +64,11 @@ longer reads it.}
 by clock skew; \code{message} carries the remediation.}
 \item{\code{untracked}}{The snapshot has no applicable remote source, so no
 freshness claim can be made about it.}
-\item{\code{update_available}}{A successful earlier check observed a
-\emph{different} checksum for the source. This is an observation, never an
-inference from age.}
+\item{\code{update_available}}{A successful earlier check found a \emph{newer} list
+at the source. This is an observation, never an inference from age.}
 \item{\code{never_checked}}{The source is known but nothing has ever confirmed
-the snapshot against it.}
+the snapshot against it. This includes a bundled list that is newer than
+the last download.}
 \item{\code{check_due}}{The snapshot was confirmed current, but the retained
 reminder interval (7 days by default) has since elapsed. This is offline
 advice, not evidence that anything upstream changed.}
@@ -78,6 +78,13 @@ interval has not elapsed.}
 
 Elapsed time alone never produces \code{"update_available"}: an interval that has
 passed is \code{"check_due"} and nothing more.
+
+Two lists downloaded from one address are compared by checksum. The bundled
+list is compared with the official download by the upstream commit and date
+that download names, because the official address adds those two lines and
+the checksums therefore never match. So the bundled list can be
+\code{"confirmed_current"} while \code{source_checksum} differs from \code{checksum}. A
+download without these lines is compared by checksum.
 }
 \examples{
 # The snapshot installed with the package:

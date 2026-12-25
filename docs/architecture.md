@@ -236,8 +236,8 @@ validated `200` or a usable `304` can establish remote freshness.
 | `R/snapshots.R` | distinct-checksum inventory with per-row `integrity` |
 | `R/prune.R` | reference-safe deletion under the publish lock, and of what pslr 1.1.1 and earlier left |
 
-Two invariants drive most of the code. First, **an observed checksum difference
-is `update_available`; elapsed time alone is only `check_due`** — status never
+Two invariants drive most of the code. First, **an observed newer list is
+`update_available`; elapsed time alone is only `check_due`** — status never
 translates age into a claim about upstream. Second, **`checked_at` advances only
 on a validated `200` or a usable `304`**; a failure may update attempt
 diagnostics but neither freshness timestamp, so a working cache and active

@@ -349,6 +349,51 @@ test_that("a newer cache under the shipped bundle suggests activation", {
   expect_identical(request_count(transport), 1L)
 })
 
+test_that("a cache from before the shipped bundle suggests a refresh", {
+  local_pslr_clean()
+  acceptance_reminder_session()
+  now <- acceptance_clock()
+  old <- write_test_list(
+    header = upstream_header("2020-01-01_00-00-00_UTC", strrep("0a", 20L))
+  )
+  local_fake_transport(list(list(path = old)))
+  psl_reminder(enable = TRUE)
+  psl_refresh()
+
+  expect_identical(psl_status("active", now = now)$state, "never_checked")
+  message <- paste(
+    testthat::capture_messages(psl_reminder_attach()),
+    collapse = ""
+  )
+  # Activating that cache would go back to the older list.
+  expect_match(message, "psl_refresh()", fixed = TRUE)
+  expect_no_match(message, "psl_use", fixed = TRUE)
+})
+
+test_that("refreshing from the bundled list plus its version lines is quiet", {
+  local_pslr_clean()
+  now <- acceptance_clock()
+  meta <- pslr_bundled$meta
+  path <- withr::local_tempfile(fileext = ".dat")
+  version <- format(
+    psl_parse_list_date(meta$list_date),
+    "%Y-%m-%d_%H-%M-%S_UTC",
+    tz = "UTC"
+  )
+  con <- file(path, open = "wb")
+  writeLines(upstream_header(version, meta$commit), con, sep = "\n")
+  writeBin(
+    readBin(bundled_dat_path(), "raw", file.size(bundled_dat_path())),
+    con
+  )
+  close(con)
+  local_fake_transport(list(list(path = path)))
+  psl_refresh()
+
+  expect_identical(nrow(psl_diff("bundled", "cache")), 0L)
+  expect_identical(psl_status("active", now = now)$state, "confirmed_current")
+})
+
 test_that("importing the namespace alone has no hook that could speak", {
   namespace <- asNamespace("pslr")
   # `.onAttach` is the only startup hook, so `pslr::public_suffix()` from an
