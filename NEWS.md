@@ -27,6 +27,10 @@
 * A cache record that names an address with a login counts as damaged (#25).
 * A host marked as Latin-1 text gets the answers of the same host in UTF-8, instead of `NA` (#26).
 * `psl_refresh()` and `psl_cache_prune()` stop with the busy error, instead of overwriting newer results, when another session took over while they were suspended (#23).
+* On Windows in a C-locale session, a host, rule, address or file path with a stray byte is invalid, instead of being read as another one: `b\xb1.de` was `b1.de` (#27).
+* `psl_diff()` and `psl_refresh()` read unmarked UTF-8 rules and addresses as UTF-8 in a C or Latin-1 session too, as hosts are (#27).
+* `psl_refresh()` refuses a redirect to an address that is not valid UTF-8 (#27).
+* A list file is read as UTF-8 whatever the `encoding` option says (#27).
 
 # pslr 1.2.2
 

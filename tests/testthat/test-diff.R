@@ -16,7 +16,9 @@ write_diff_list <- function(icann = "com", private = "example.com") {
       private,
       "// ===END PRIVATE DOMAINS==="
     ),
-    path
+    path,
+    # In a C session, writeLines() would write "\u00fc" as "<U+00FC>".
+    useBytes = TRUE
   )
   path
 }

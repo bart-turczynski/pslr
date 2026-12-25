@@ -438,3 +438,32 @@ test_that("version lines count only above the first section", {
   file.create(empty)
   expect_identical(psl_read_list_header(empty), none)
 })
+
+test_that("the user's encoding option does not change a list", {
+  path <- withr::local_tempfile()
+  lines <- psl_doc(icann = "caf\u00e9.com", private = "a.com")
+  writeLines(lines, path, useBytes = TRUE)
+  withr::local_options(encoding = "latin1")
+  expect_identical(
+    read_psl_file(path)$canonical_rule,
+    c("xn--caf-dma.com", "a.com")
+  )
+})
+
+test_that("a path with a stray byte names no other file (#27)", {
+  # In a C session, Windows drops the top bit of \xb1 and opened list1.dat.
+  dir <- withr::local_tempdir()
+  file.create(file.path(dir, "list1.dat"))
+  # Not file.path(), which stops on such a byte in R 4.1.
+  path <- paste0(file.path(dir, "list"), "\xb1.dat")
+  check <- function() {
+    expect_false(psl_file_exists(path))
+    # The message holds the byte, so a character match would fail on it.
+    message <- tryCatch(psl_use("path", path = path), error = conditionMessage)
+    expect_match(message, "source file not found", useBytes = TRUE)
+  }
+  expect_true(psl_file_exists(file.path(dir, "list1.dat")))
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})

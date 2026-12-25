@@ -80,7 +80,9 @@ psl_empty_headers <- function() {
 # (R/validator-policy.R), and an escaped one would never match on the server,
 # so it is marked as "bytes" -- no paste, regex or curl call then re-encodes
 # or chokes on it. A Last-Modified that is not ASCII is no HTTP-date, and is
-# dropped as unusable (PSLR-mlnfdltl, PSLR-tiugfvxh).
+# dropped as unusable (PSLR-mlnfdltl, PSLR-tiugfvxh). So is a Location that is
+# not valid UTF-8, with every other one beside it: escaped, it would name
+# another address (#27).
 psl_normalize_headers <- function(headers) {
   if (is.null(headers) || !length(headers)) {
     return(psl_empty_headers())
@@ -97,7 +99,9 @@ psl_normalize_headers <- function(headers) {
   values <- psl_trim_bytes(unname(headers))
   singleton <- fields %in% psl_singleton_validator_fields
   repeated <- singleton & fields %in% fields[duplicated(fields)]
-  garbled <- fields %in% psl_date_validator_fields & !psl_is_ascii(values)
+  location <- fields == "location"
+  garbled <- (fields %in% psl_date_validator_fields & !psl_is_ascii(values)) |
+    (location & !all(validUTF8(values[location])))
   keep <- !repeated & !garbled
   fields <- fields[keep]
   values <- values[keep]
@@ -394,7 +398,9 @@ psl_curl_reason <- function(message, class = character()) {
   if (length(hit)) {
     return(hit[[1L]])
   }
-  message <- iconv(message, to = "ASCII", sub = "byte")
+  # Read as Latin-1, not in the session's encoding, which on Windows can drop
+  # the top bit of a byte or stop on it (#27).
+  message <- iconv(message, from = "latin1", to = "ASCII", sub = "byte")
   message <- psl_curl_strip_hosts(psl_ascii_lower(message))
   patterns <- c(
     limit = "file ?size|maximum file size",

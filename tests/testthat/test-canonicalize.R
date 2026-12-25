@@ -169,7 +169,8 @@ test_that("undecodable bytes are invalid input, not an error", {
 })
 
 test_that("a byte that cannot be translated stays as it is", {
-  # enc2utf8() writes it as "<fc>" on R 4.1, and in a C session on every R.
+  # enc2utf8() writes it as "<fc>" on R 4.1, and in a C session on every R
+  # but on Windows, which drops the top bit.
   undecodable <- rawToChar(as.raw(c(0x62, 0xfc, 0x2e, 0x64, 0x65)))
   check <- function() {
     expect_identical(psl_declare_utf8(undecodable), undecodable)
@@ -187,6 +188,63 @@ test_that("a byte that cannot be translated stays as it is", {
   withr::with_locale(c(LC_CTYPE = "C"), check())
   local_utf8_ctype()
   check()
+})
+
+test_that("no stray byte turns a host into another one (#27)", {
+  # Windows drops the top bit of such a byte in a C session: b\xb1.de was read
+  # as b1.de, and byte 80 stopped the call. Other systems cannot show it.
+  hosts <- vapply(
+    0x80:0xff,
+    \(byte) rawToChar(as.raw(c(0x62, byte, 0x2e, 0x64, 0x65))),
+    character(1)
+  )
+  hosts <- c(hosts, "espa\xf1a.com")
+  check <- function() {
+    expect_identical(psl_canonicalize(hosts)$status, rep("invalid", 129L))
+    expect_identical(registrable_domain(hosts), rep(NA_character_, 129L))
+    # Beside text that is marked or valid, which still gets its answer.
+    expect_identical(
+      registrable_domain(c("b\xb1.de", "b\xc3\xbccher.de", "b\u00fccher.de")),
+      c(NA, "xn--bcher-kva.de", "xn--bcher-kva.de")
+    )
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})
+
+test_that("a host in a Latin-1 session is read as R reads it (#27)", {
+  # As Windows-1252: \x9a is an s with a caron, not a control character.
+  local_first_ctype(c("en_US.ISO8859-1", "English_United States.1252"))
+  host <- "\x9akoda.\xe9.com"
+  expect_identical(Encoding(host), "unknown")
+  expect_identical(psl_declare_utf8(host), "\u0161koda.\u00e9.com")
+  expect_identical(psl_readable_text(host), "\u0161koda.\u00e9.com")
+  expect_identical(registrable_domain("\x9akoda.com"), "xn--koda-f6a.com")
+  # A byte that has no character there names no host.
+  expect_identical(registrable_domain("b\x81.com"), NA_character_)
+})
+
+test_that("a host in the session's own Russian charset is still read", {
+  # That charset has no Latin letters with accents, but it is not ASCII either.
+  local_first_ctype(
+    c("ru_RU.CP1251", "ru_RU.cp1251", "Russian_Russia.1251")
+  )
+  host <- "\xef\xf0\xe8\xec\xe5\xf0.\xf0\xf4"
+  expect_identical(Encoding(host), "unknown")
+  expect_identical(registrable_domain(host), "xn--e1afmkfd.xn--p1ai")
+  expect_identical(
+    psl_readable_text(host),
+    "\u043f\u0440\u0438\u043c\u0435\u0440.\u0440\u0444"
+  )
+})
+
+test_that("a host in the session's own Japanese charset is still read", {
+  local_first_ctype(c("ja_JP.SJIS", "ja_JP.SHIFT_JIS", "Japanese_Japan.932"))
+  host <- "\x93\xfa\x96\x7b.jp"
+  expect_identical(Encoding(host), "unknown")
+  expect_identical(registrable_domain(host), "xn--wgv71a.jp")
+  expect_identical(psl_readable_text(host), "\u65e5\u672c.jp")
 })
 
 test_that("a host marked Latin-1 gives the answers of its UTF-8 twin (#26)", {

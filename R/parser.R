@@ -353,14 +353,22 @@ read_psl_file <- function(path) {
       psl_redact_path(path)
     ))
   }
-  # `encoding = "UTF-8"` on readLines() DECLARES the bytes are UTF-8 and marks
-  # the result accordingly; it does not transcode. A `file(encoding = "UTF-8")`
-  # connection would instead convert into the native encoding, which is lossy
-  # under a non-UTF-8 locale: under LC_ALL=C it aborts the read at the first
-  # non-ASCII byte, silently truncating the list. The PSL is defined as UTF-8,
-  # so declaring it is both correct and locale-independent.
-  lines <- readLines(path, warn = FALSE, encoding = "UTF-8")
-  parse_psl_lines(lines)
+  parse_psl_lines(psl_read_lines(path))
+}
+
+# The lines of a list file, at most `n` of them.
+#
+# `encoding = "UTF-8"` on readLines() DECLARES the bytes are UTF-8 and marks
+# the result accordingly; it does not transcode. A `file(encoding = "UTF-8")`
+# connection would instead convert into the native encoding, which is lossy
+# under a non-UTF-8 locale: under LC_ALL=C it aborts the read at the first
+# non-ASCII byte, silently truncating the list. The PSL is defined as UTF-8,
+# so declaring it is both correct and locale-independent. "native.enc" converts
+# nothing, where the default follows the user's `encoding` option.
+psl_read_lines <- function(path, n = -1L) {
+  con <- file(path, open = "r", encoding = "native.enc")
+  on.exit(close(con))
+  readLines(con, n = n, warn = FALSE, encoding = "UTF-8")
 }
 
 # ---------------------------------------------------------------------------
@@ -394,7 +402,7 @@ psl_list_line_value <- function(lines, re) {
 # above its first section, as descriptor fields. A missing or malformed line is
 # `NA`, never an error: a list without these lines is as valid as one with them.
 psl_read_list_header <- function(path) {
-  lines <- readLines(path, n = psl_list_header_lines, warn = FALSE)
+  lines <- psl_read_lines(path, n = psl_list_header_lines)
   body <- grep("^//[[:space:]]*===|^[^/[:space:]]", lines, useBytes = TRUE)
   if (length(body)) {
     lines <- lines[seq_len(body[[1L]] - 1L)]

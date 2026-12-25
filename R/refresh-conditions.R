@@ -39,7 +39,7 @@ psl_redact_url <- function(url) {
     return(NA_character_)
   }
   url <- psl_readable_text(url)
-  if (is.na(url) || grepl("[[:cntrl:][:space:]]", url)) {
+  if (is.na(url) || psl_has_blank(url)) {
     return(NA_character_)
   }
   parts <- psl_parse_absolute_url(url)
@@ -92,9 +92,16 @@ psl_redact_path <- function(path) {
   if (grepl(address, rest, useBytes = TRUE)) psl_redact_text(path) else path
 }
 
-# Does the file exist? R warns about a path it cannot translate, and quotes it.
+# Does the file exist? For a path that R cannot name the answer is no: R warns
+# about one and quotes it, or on Windows stops. Where R drops the top bit of a
+# byte, it would open another file: "list1.dat" for "list\xb1.dat" (#27).
 psl_file_exists <- function(path) {
-  suppressWarnings(file.exists(path))
+  if (
+    Encoding(path) == "unknown" && !psl_is_ascii(path) && psl_drops_top_bit()
+  ) {
+    return(FALSE)
+  }
+  suppressWarnings(tryCatch(file.exists(path), error = \(cnd) FALSE))
 }
 
 # ---------------------------------------------------------------------------

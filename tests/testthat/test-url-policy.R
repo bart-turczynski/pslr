@@ -178,6 +178,25 @@ test_that("a control character in the URL is rejected", {
   )
 })
 
+test_that("whitespace beyond ASCII is rejected in every session", {
+  check <- function() {
+    for (blank in c("\u0085", "\u2003", "\u2028", "\u3000")) {
+      url <- paste0("https://e.com/", blank)
+      unmarked <- url
+      Encoding(unmarked) <- "unknown"
+      expect_error(psl_normalize_source_url(url), "control characters")
+      expect_error(
+        psl_normalize_source_url(unmarked),
+        "control characters"
+      )
+      expect_identical(psl_redact_url(url), NA_character_)
+    }
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})
+
 test_that("a URL that is not valid UTF-8 is a policy error", {
   local_utf8_ctype()
   local_pslr_clean()
@@ -227,6 +246,56 @@ test_that("a stray byte is a policy error in a C session too", {
   # Unmarked UTF-8 is still UTF-8 there.
   utf8 <- "https://e.com/\xc3\xbc"
   expect_identical(charToRaw(psl_normalize_source_url(utf8)), charToRaw(utf8))
+})
+
+test_that("no stray byte turns an address into another one (#27)", {
+  # Windows drops the top bit of such a byte in a C session.
+  urls <- vapply(
+    0x80:0xff,
+    \(byte) rawToChar(c(charToRaw("https://e.com/"), as.raw(byte))),
+    character(1)
+  )
+  check <- function() {
+    expect_identical(psl_readable_text(urls), rep(NA_character_, 128L))
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})
+
+test_that("readable text is marked UTF-8, whatever its mark was (#27)", {
+  text <- "https://e.com/\u00f1"
+  unmarked <- "https://e.com/\xc3\xb1"
+  latin1 <- "https://e.com/\xf1"
+  Encoding(latin1) <- "latin1"
+  bytes <- unmarked
+  Encoding(bytes) <- "bytes"
+  check <- function() {
+    readable <- psl_readable_text(c(
+      a = "a.com",
+      b = unmarked,
+      c = latin1,
+      d = bytes,
+      e = text,
+      f = NA
+    ))
+    expect_named(readable, letters[1:6])
+    readable <- unname(readable)
+    expect_identical(readable, c("a.com", rep(text, 4L), NA))
+    expect_identical(
+      Encoding(readable),
+      c("unknown", rep("UTF-8", 4L), "unknown")
+    )
+    # The cache folder of an address does not depend on the mark: enc2utf8()
+    # changes unmarked UTF-8 in a C session.
+    expect_identical(
+      psl_source_stream_name(psl_normalize_source_url(unmarked)),
+      psl_source_stream_name(psl_normalize_source_url(text))
+    )
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
 })
 
 test_that("Latin-1 bytes that have no character are not text", {
@@ -349,9 +418,29 @@ test_that("an unresolvable or absent Location is refused", {
   expect_error(psl_redirect_target(current, "new.dat"), "absolute URL")
   expect_error(
     psl_redirect_target(current, NA_character_),
-    "without a Location"
+    "without a usable Location"
   )
-  expect_error(psl_redirect_target(current, ""), "without a Location")
+  expect_error(psl_redirect_target(current, ""), "without a usable Location")
+})
+
+test_that("a redirect to an address that is not valid UTF-8 is refused (#27)", {
+  # Escaped, it named another address: https://example.org/li<b1>t.dat.
+  local_utf8_ctype()
+  headers <- psl_normalize_headers(c(
+    Location = "/li\xb1t.dat",
+    Server = "\xb1"
+  ))
+  expect_identical(headers, c(server = "<b1>"))
+  # Nor is a second one followed instead.
+  twice <- psl_normalize_headers(list(
+    Location = c("/li\xb1t.dat", "/ok.dat")
+  ))
+  expect_length(twice, 0L)
+  utf8 <- psl_normalize_headers(c(Location = "/li\xc3\xb1t.dat"))
+  expect_identical(
+    psl_redirect_target("https://example.org/list.dat", utf8[["location"]]),
+    "https://example.org/li\u00f1t.dat"
+  )
 })
 
 test_that("same-origin compares scheme, host, and port", {

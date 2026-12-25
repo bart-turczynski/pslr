@@ -51,11 +51,14 @@ cheap_gates:
 # and skip elsewhere. The gate runs as the invoking user and reads compiled
 # locales from its own LOCPATH only (fleet-ci README, "A known local/CI
 # difference: locales"), so every one is listed here; t2-locale builds the
-# same list. This list mirrors case-folding-locales.txt: edit the two
-# together.
+# same list. The first two mirror case-folding-locales.txt: edit the two
+# together. test-canonicalize.R reads a host in the charset of the others.
 locales:
   - tr_TR.UTF-8
   - az_AZ.UTF-8
+  - ru_RU.CP1251
+  - ja_JP.SHIFT_JIS
+  - en_US.ISO8859-1
 
 # The positive locale assertion (PSLR-mgqnsbjz): every locale folds I to the
 # dotless i, and every leg named in case-folding-locales.txt ran and passed
@@ -68,9 +71,8 @@ locale_assertions:
 # runs under this locale, C.UTF-8, so here the leg is that check and none runs
 # again; t2-locale runs one of its own, lighter (no --as-cran,
 # --ignore-vignettes, no NOTE policy). The former CI never ran a C leg, and under
-# LC_ALL=C the session charset is ASCII: R cannot translate test-diff.R's
-# UTF-8 literals (BÜCHER), so two of its tests fail, and R CMD check warns
-# that it cannot switch to en_US.UTF-8 to parse the package's UTF-8 sources.
+# LC_ALL=C the session charset is ASCII, and R CMD check warns that it cannot
+# switch to en_US.UTF-8 to parse the package's UTF-8 sources.
 # The case-folding locales run inside test-parser.R whatever the leg.
 locale_legs:
   - C.UTF-8

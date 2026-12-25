@@ -52,14 +52,45 @@ psl_escape_invalid_utf8 <- function(x) {
   x
 }
 
-# `x` as text that every string function can read: each element whose bytes are
-# not valid in the encoding it is marked with becomes `NA`, and one marked
-# "bytes" is read as UTF-8.
+# Does R drop the top bit of an unmarked byte above 0x7f in this session?
+#
+# In a C session, Windows does not refuse such a byte: iconv() and enc2utf8()
+# drop its top bit, so the host "b\xb1.de" became "b1.de", another valid one,
+# and iconv() stops on 0x80 with "embedded nul in string" (#27). The US-ASCII
+# code page 20127 does the same under another locale name, so one byte is tried:
+# 0xb1 becomes "1" there, and in every other session a character that is not
+# ASCII, or `NA`.
+psl_drops_top_bit <- function() {
+  probe <- iconv(rawToChar(as.raw(0xb1)), from = "", to = "UTF-8")
+  identical(probe, "1")
+}
+
+# Unmarked text that is not UTF-8, read in the session's own encoding and
+# translated to UTF-8; `NA` where it is no text in that encoding. Each element
+# must hold a byte above 0x7f, which is no text where R drops its top bit.
+#
+# In a Latin-1 session, it is read as Windows-1252, which is how R reads text
+# marked Latin-1 and, since 4.3, how enc2utf8() reads unmarked text there. On
+# Linux and macOS, iconv() from "" reads the bytes 80 to 9f as control
+# characters instead, so "\x9a", an "\u0161" to R, made a host invalid (#27).
+psl_native_to_utf8 <- function(x) {
+  if (psl_drops_top_bit()) {
+    return(rep(NA_character_, length(x)))
+  }
+  session <- if (l10n_info()[["Latin-1"]]) "CP1252" else ""
+  iconv(x, from = session, to = "UTF-8")
+}
+
+# `x` as UTF-8 text that every string function can read: each element whose
+# bytes are not valid in the encoding it is marked with becomes `NA`, and one
+# marked "bytes" is read as UTF-8. The result is marked, because an unmarked
+# UTF-8 string is translated once more by enc2utf8(), or beside a marked one,
+# and in a C session that changes it.
 #
 # The bytes are checked as they are, never after enc2utf8(): R 4.1 writes a byte
-# it cannot translate as "<ff>" (in a C session every R does), so the result is
-# always valid. substring() then stops on the text itself, and its error quotes
-# the rest of it (#24).
+# it cannot translate as "<ff>" (in a C session every R does, except on
+# Windows), so the result is always valid. substring() then stops on the text
+# itself, and its error quotes the rest of it (#24).
 #
 # R reads text marked Latin-1 as Windows-1252, where five bytes have no
 # character. Unmarked text is valid when it is UTF-8 or, in a session of
@@ -70,8 +101,6 @@ psl_readable_text <- function(x) {
   Encoding(x[bytes]) <- "UTF-8"
   encoding <- Encoding(x)
   valid <- validUTF8(x)
-  native <- !valid & encoding == "unknown"
-  valid[native] <- !is.na(iconv(x[native], from = "", to = "UTF-8"))
   latin1 <- encoding == "latin1"
   undefined <- as.raw(c(0x81, 0x8d, 0x8f, 0x90, 0x9d))
   valid[latin1] <- vapply(
@@ -79,7 +108,10 @@ psl_readable_text <- function(x) {
     \(s) !any(charToRaw(s) %in% undefined),
     logical(1)
   )
-  valid <- valid & !is.na(nchar(x, allowNA = TRUE))
+  native <- !valid & encoding == "unknown"
+  valid <- (valid | native) & !is.na(nchar(x, allowNA = TRUE))
+  x[native] <- psl_native_to_utf8(x[native])
+  Encoding(x[!latin1]) <- "UTF-8"
   x[!valid] <- NA_character_
-  x
+  enc2utf8(x)
 }
