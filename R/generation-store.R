@@ -28,15 +28,14 @@ psl_config_dir <- function() {
   getOption("pslr.config_dir", tools::R_user_dir("pslr", "config"))
 }
 
+# Directory holding one stream directory per source.
+psl_sources_dir <- function() file.path(psl_cache_dir(), "sources")
+
 # Stream directory for one source's append-only state. The directory name is a
 # digest of the normalized request URL, so a directory listing never leaks a
 # private source URL.
 psl_source_stream_dir <- function(normalized_url) {
-  file.path(
-    psl_cache_dir(),
-    "sources",
-    psl_source_stream_name(normalized_url)
-  )
+  file.path(psl_sources_dir(), psl_source_stream_name(normalized_url))
 }
 
 # Stream directory naming which snapshot `psl_use("cache")` resolves to.

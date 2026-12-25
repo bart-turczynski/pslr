@@ -339,29 +339,16 @@ psl_status_source <- function(inspected) {
 }
 
 # Sources whose current record names exactly these bytes. Used only when the
-# selection carries no source, so a remotely derived snapshot still resolves.
+# selection carries no source, so a remotely derived snapshot still resolves. A
+# stream whose newest record cannot be read names nothing here.
 psl_status_source_scan <- function(checksum) {
-  root <- file.path(psl_cache_dir(), "sources")
-  if (!dir.exists(root)) {
-    return(character())
-  }
-  streams <- list.dirs(root, recursive = FALSE)
-  urls <- vapply(
-    streams,
-    function(dir) {
-      read <- psl_read_source_stream(dir)
-      if (!identical(read$status, "ok")) {
-        return(NA_character_)
-      }
-      if (identical(read$record$checksum, checksum)) {
-        read$record$request_url
-      } else {
-        NA_character_
-      }
+  named <- Filter(
+    \(read) {
+      identical(read$status, "ok") && identical(read$record$checksum, checksum)
     },
-    character(1L)
+    psl_read_source_streams()
   )
-  unique(unname(urls[!is.na(urls)]))
+  unique(vapply(named, \(read) read$record$request_url, character(1L)))
 }
 
 # Associate cached bytes with a source, in normative order: the selection's

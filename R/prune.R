@@ -135,25 +135,11 @@ psl_prune_source_reference <- function(read) {
   )
 }
 
-# Every source stream in the cache, readable or not. Custom sources each get
-# their own directory, so this is how pruning sees references it has no URL for.
-psl_prune_source_reads <- function() {
-  root <- file.path(psl_cache_dir(), "sources")
-  if (psl_dir_unreadable(root)) {
-    # Reads as one damaged stream, which is what protects everything.
-    return(list(psl_store_read(root)))
-  }
-  if (!dir.exists(root)) {
-    return(list())
-  }
-  lapply(list.dirs(root, recursive = FALSE), psl_read_source_stream)
-}
-
 # Persistent references across the whole store: the selection plus every
 # source. `provable` is FALSE as soon as one stream cannot be read at its
 # newest generation, or holds a record in a newer format anywhere.
 psl_prune_references <- function() {
-  sources <- psl_prune_source_reads()
+  sources <- psl_read_source_streams()
   refs <- c(
     list(psl_cache_selection()),
     lapply(sources, psl_prune_source_reference)

@@ -123,32 +123,23 @@ psl_snapshots_published <- function() {
   unique(paste0("sha256:", substr(files, 8L, 71L)))
 }
 
-# What each readable source stream currently says, reduced to a checksum and
-# whether that knowledge is the stream's own current generation. The request
-# URL is deliberately dropped here rather than filtered out later, so no code
-# path downstream can leak it into the inventory.
+# What each source stream says, reduced to a checksum and whether that is the
+# stream's own current generation: an older record in front of a damaged one
+# counts, but not as current. The request URL is deliberately dropped here
+# rather than filtered out later, so no code path downstream can leak it into
+# the inventory.
 psl_snapshots_source_index <- function() {
-  root <- file.path(psl_cache_dir(), "sources")
-  if (!dir.exists(root)) {
-    return(list(checksum = character(), current = logical()))
-  }
-  entries <- lapply(list.dirs(root, recursive = FALSE), function(dir) {
-    read <- psl_read_source_stream(dir)
-    usable <- read$status %in%
-      c("ok", "recovered") &&
-      psl_valid_sha256_ref(read$record$checksum)
-    if (!usable) {
-      return(NULL)
-    }
-    list(
-      checksum = read$record$checksum,
-      current = identical(read$status, "ok")
-    )
-  })
-  entries <- entries[!vapply(entries, is.null, logical(1L))]
+  usable <- Filter(
+    \(read) {
+      read$status %in%
+        c("ok", "recovered") &&
+        psl_valid_sha256_ref(read$record$checksum)
+    },
+    psl_read_source_streams()
+  )
   list(
-    checksum = vapply(entries, \(e) e$checksum, character(1L)),
-    current = vapply(entries, \(e) e$current, logical(1L))
+    checksum = vapply(usable, \(read) read$record$checksum, character(1L)),
+    current = vapply(usable, \(read) identical(read$status, "ok"), logical(1L))
   )
 }
 

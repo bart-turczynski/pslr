@@ -504,6 +504,26 @@ psl_read_source_stream <- function(dir) {
   })
 }
 
+# Every source stream in the cache, each as its store read result: the record it
+# holds, and the `status` that says whether that record is the newest one. A
+# `sources` folder that cannot be listed reads as one corrupt stream.
+#
+# This finds and opens the streams, nothing more. What a stream whose newest
+# record is damaged means is up to the caller, and the answers differ on
+# purpose: `psl_status()` ignores it, because an older record confirms nothing;
+# `psl_snapshots()` counts it, but not as current; and pruning then deletes
+# nothing at all.
+psl_read_source_streams <- function() {
+  root <- psl_sources_dir()
+  if (psl_dir_unreadable(root)) {
+    return(list(psl_store_read(root)))
+  }
+  if (!dir.exists(root)) {
+    return(list())
+  }
+  lapply(list.dirs(root, recursive = FALSE), psl_read_source_stream)
+}
+
 # ---------------------------------------------------------------------------
 # Composite commit
 # ---------------------------------------------------------------------------
