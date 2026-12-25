@@ -19,7 +19,10 @@ local_first_ctype <- function(locales, env = parent.frame()) {
       withr::with_locale(c(LC_CTYPE = locale), Sys.getlocale("LC_CTYPE"))
     )
     if (identical(active, locale)) {
-      withr::local_locale(c(LC_CTYPE = locale), .local_envir = env)
+      # R on Windows warns about every charset but UTF-8.
+      suppressWarnings(
+        withr::local_locale(c(LC_CTYPE = locale), .local_envir = env)
+      )
       return(invisible(locale))
     }
   }
