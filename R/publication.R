@@ -140,11 +140,6 @@ psl_snapshot_integrity <- function(checksum, verify = FALSE) {
   if (psl_snapshot_size_matches(bytes, record)) "ok" else "unknown_schema"
 }
 
-# Is this checksum safe to reference from a published record?
-psl_snapshot_publishable <- function(checksum) {
-  identical(psl_snapshot_integrity(checksum), "ok")
-}
-
 # ---------------------------------------------------------------------------
 # Guards and seams
 # ---------------------------------------------------------------------------
@@ -260,7 +255,7 @@ psl_stage_into_snapshots <- function(from) {
       call. = FALSE
     )
   }
-  unlink(from)
+  psl_unlink(from)
   staged
 }
 
@@ -296,10 +291,10 @@ psl_publish_snapshot_bytes <- function(path, checksum = NULL) {
   # unusable after one bad sector.
   if (file.exists(target)) {
     if (psl_verify_checksum(target, identity)) {
-      unlink(path)
+      psl_unlink(path)
       return(identity)
     }
-    unlink(target)
+    psl_unlink(target)
     if (file.exists(target)) {
       stop(
         sprintf("Could not replace the damaged list at %s", target),
@@ -308,7 +303,7 @@ psl_publish_snapshot_bytes <- function(path, checksum = NULL) {
     }
   }
   staged <- psl_stage_into_snapshots(path)
-  on.exit(unlink(staged), add = TRUE)
+  on.exit(psl_unlink(staged), add = TRUE)
   # Re-check under the lock: another holder may have published these exact
   # bytes while we staged them, and published bytes are never overwritten.
   if (!file.exists(target) && !file.rename(staged, target)) {
@@ -376,7 +371,7 @@ psl_publish_snapshot_descriptor <- function(
   )
   target <- psl_snapshot_descriptor_path(identity)
   tmp <- tempfile("tmp-", tmpdir = psl_snapshot_dir(), fileext = ".part")
-  on.exit(unlink(tmp), add = TRUE)
+  on.exit(psl_unlink(tmp), add = TRUE)
   psl_write_record(record, tmp)
   # What is still at `target` is damaged, or it would have been returned above.
   # The rename replaces it in one step.
@@ -507,6 +502,26 @@ psl_read_source_stream <- function(dir) {
       stop("A source record is stored under another source.", call. = FALSE)
     }
   })
+}
+
+# Every source stream in the cache, each as its store read result: the record it
+# holds, and the `status` that says whether that record is the newest one. A
+# `sources` folder that cannot be listed reads as one corrupt stream.
+#
+# This finds and opens the streams, nothing more. What a stream whose newest
+# record is damaged means is up to the caller, and the answers differ on
+# purpose: `psl_status()` ignores it, because an older record confirms nothing;
+# `psl_snapshots()` counts it, but not as current; and pruning then deletes
+# nothing at all.
+psl_read_source_streams <- function() {
+  root <- psl_sources_dir()
+  if (psl_dir_unreadable(root)) {
+    return(list(psl_store_read(root)))
+  }
+  if (!dir.exists(root)) {
+    return(list())
+  }
+  lapply(list.dirs(root, recursive = FALSE), psl_read_source_stream)
 }
 
 # ---------------------------------------------------------------------------

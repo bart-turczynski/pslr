@@ -332,3 +332,81 @@ test_that("only a whole number above the supported version is a newer format", {
     expect_false(psl_is_newer_schema(other, 1L))
   }
 })
+
+test_that("each reader of the source records keeps its own rule for damage", {
+  # Two generations of one source name the same list, the selection names that
+  # list but no source, and a second list is there for pruning to collect.
+  stream <- function() psl_source_stream_dir(trust_url)
+  damage <- list(
+    none = \() NULL,
+    newest = \() damage_generations(stream(), 2L),
+    all = \() damage_generations(stream(), 1:2),
+    newer = \() add_newer_generation(stream()),
+    folder = \() {
+      unlink(dirname(stream()), recursive = TRUE)
+      writeLines("in the way", dirname(stream()))
+    }
+  )
+  rows <- lapply(damage, function(break_it) {
+    listed <- seed_trust_cache(1L)
+    local_fake_transport(list(list(path = write_test_list("trust1.example"))))
+    psl_refresh(trust_url, force = TRUE)
+    spare <- write_test_list("spare.example")
+    psl_with_publish_lock({
+      psl_publish_snapshot(spare)
+      psl_publish_selection(listed)
+    })
+    break_it()
+    status <- psl_status("cache")
+    row <- psl_snapshots()
+    row <- row[row$checksum == listed, ]
+    data.frame(
+      status = status$state,
+      from = !is.na(status$request_url),
+      sources = row$source_count,
+      current = row$current_for_any_source,
+      pruned = nrow(psl_cache_prune(keep = 0L))
+    )
+  })
+
+  # Status ignores the source, the inventory counts it as not current, and
+  # pruning deletes nothing.
+  expect_identical(
+    do.call(rbind, rows),
+    data.frame(
+      status = c("confirmed_current", rep("untracked", 4L)),
+      from = c(TRUE, rep(FALSE, 4L)),
+      sources = c(1L, 1L, 0L, 1L, 0L),
+      current = c(TRUE, rep(FALSE, 4L)),
+      pruned = c(1L, rep(0L, 4L)),
+      row.names = names(damage)
+    )
+  )
+})
+
+test_that("a list that goes while it is read is never activated", {
+  spoil <- list(
+    descriptor = \(id) psl_unlink(psl_snapshot_descriptor_path(id)),
+    bytes = \(id) {
+      other <- write_test_list("other.example")
+      file.copy(other, psl_snapshot_bytes_path(id), overwrite = TRUE)
+    }
+  )
+  # Found intact, and changed by another process right after.
+  check <- function(part, activate) {
+    selected <- seed_trust_cache()[[2L]]
+    before <- psl_version()
+    integrity <- psl_snapshot_integrity
+    local_mocked_bindings(psl_snapshot_integrity = function(...) {
+      found <- integrity(...)
+      spoil[[part]](selected)
+      found
+    })
+    expect_error(activate(), info = part)
+    expect_identical(psl_version(), before, info = part)
+  }
+  for (part in names(spoil)) {
+    check(part, \() psl_use("cache"))
+    check(part, \() psl_refresh(trust_url, activate = TRUE))
+  }
+})

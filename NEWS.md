@@ -1,5 +1,6 @@
 # pslr (development version)
 
+* New `psl_identity()` returns the checksum of the list in use, or of an engine's list, in microseconds (#15).
 * **Breaking:** the cache of pslr 1.1.1 and earlier is no longer read; run `psl_refresh()` for a current one, after which `psl_cache_prune()` deletes the old files (#9).
 * `psl_status()` compares the bundled list with a download by upstream commit and date: an older or identical one is no longer `update_available`, a damaged one is `unknown` (#10).
 * `psl_status()` and `psl_snapshots()` show the `content_date` of downloaded lists (#10).
@@ -12,6 +13,14 @@
 * `psl_refresh()` fails at once, with the reason, when the cache folder cannot be created (#13).
 * `psl_reminder()` refuses an `every` above the integer range with an error about `every` (#6).
 * `psl_refresh()` refuses a URL that is not valid UTF-8 with a `pslr_refresh_url_policy_error` (#7).
+* pslr no longer deletes files in another folder when the cache folder has `[`, `*` or `?` in its name (#22).
+* `psl_status()` compares the active list with the source it came from, also after a refresh of another source (#17).
+* `psl_version()$retrieved_at` is the first download of the list, also after `psl_refresh(activate = TRUE)` (#17).
+* The reminder suggests `psl_use("cache")` only when that activates the newer list, else `psl_refresh(activate = TRUE)` (#17).
+* The advice of `psl_status()` and the reminder says to pass the address when the list is not from the official one (#17).
+* `psl_use("cache")` stops with an error, instead of switching lists first, when another process deletes the list meanwhile (#17).
+* `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice (#18).
+* `psl_diff()` refuses a rule table with a final dot (`com.`) or a one-label exception (`!com`), as the parser does (#19).
 
 # pslr 1.2.2
 

@@ -99,3 +99,47 @@ test_that("canonical_rule keeps wildcard and exception markers", {
   expect_true(all(startsWith(wild$canonical_rule, "*.")))
   expect_true(all(startsWith(exc$canonical_rule, "!")))
 })
+
+test_that("psl_identity names the bundled, cached and custom list in use", {
+  local_pslr_clean()
+  bundled <- psl_identity()
+  expect_identical(bundled, psl_version()$checksum)
+  expect_identical(bundled, psl_source_checksum(bundled_dat_path()))
+
+  # Another list active: another identity, that of its bytes.
+  custom <- write_test_list("custom.example")
+  psl_use("path", path = custom)
+  expect_identical(psl_identity(), psl_source_checksum(custom))
+  expect_identical(psl_identity(), psl_version()$checksum)
+
+  downloaded <- write_test_list("cached.example")
+  local_fake_transport(list(list(path = downloaded)))
+  psl_refresh()
+  expect_identical(psl_identity(), psl_source_checksum(custom))
+  psl_use("cache")
+  expect_identical(psl_identity(), psl_source_checksum(downloaded))
+  expect_identical(psl_identity(), psl_version()$checksum)
+
+  psl_use("bundled")
+  expect_identical(psl_identity(), bundled)
+})
+
+test_that("psl_identity names the list of an engine, whatever is active", {
+  local_pslr_clean()
+  custom <- write_test_list("custom.example")
+  engine <- psl_engine("path", path = custom)
+
+  expect_identical(psl_identity(engine), psl_source_checksum(custom))
+  expect_identical(psl_identity(), psl_identity(psl_engine("bundled")))
+})
+
+test_that("psl_identity refuses what is not an engine, as the queries do", {
+  local_pslr_clean()
+  for (engine in list(NULL, "bundled", psl_version())) {
+    expect_error(
+      psl_identity(engine),
+      "`engine` must be a `psl_engine` object, e.g. from `psl_engine()`.",
+      fixed = TRUE
+    )
+  }
+})

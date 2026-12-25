@@ -234,7 +234,7 @@ test_that("the bundled rules rebuild falls back when the source is missing", {
   expect_identical(rebuild_bundled_rules(), pslr_bundled$rules)
 })
 
-# --- snapshot-metadata constructor / validator (PSLR-bnrbjhur) ---------------
+# --- snapshot-metadata constructor (PSLR-bnrbjhur) ---------------------------
 
 test_that("new_psl_meta carries the documented schema, order, and defaults", {
   m <- new_psl_meta()
@@ -251,26 +251,6 @@ test_that("new_psl_meta carries the documented schema, order, and defaults", {
   )
   # psl_meta() is the same constructor under its historical name.
   expect_identical(psl_meta(source = "path"), new_psl_meta(source = "path"))
-})
-
-test_that("validate_psl_meta accepts a well-formed meta and returns it", {
-  m <- new_psl_meta(source = "bundled", size = 10L)
-  expect_identical(validate_psl_meta(m), m)
-})
-
-test_that("validate_psl_meta rejects a missing or wrong-typed field", {
-  m <- new_psl_meta(source = "bundled", size = 10L)
-
-  missing <- m[setdiff(names(m), "checksum")]
-  expect_error(validate_psl_meta(missing), "missing required field")
-
-  wrong_type <- m
-  wrong_type$size <- "10" # should be integer
-  expect_error(validate_psl_meta(wrong_type), "`size` must be a length-1")
-
-  not_scalar <- m
-  not_scalar$source <- c("a", "b")
-  expect_error(validate_psl_meta(not_scalar), "`source` must be a length-1")
 })
 
 test_that("as_psl_version_df derives the documented one-row version frame", {

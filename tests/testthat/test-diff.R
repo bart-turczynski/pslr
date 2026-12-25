@@ -380,6 +380,41 @@ test_that("psl_diff() rejects a rule kind its canonical text contradicts", {
 test_that("psl_diff() rejects rule text that cannot be canonicalized", {
   table <- transform(psl_rules()[1L, ], canonical_rule = "exa mple.com")
   expect_error(psl_diff(table, "bundled"), "could not be canonicalized")
+  # Bytes that are not valid UTF-8 are named by their row like any other.
+  table <- transform(
+    psl_rules()[1:2, ],
+    canonical_rule = c("com", "caf\xe9.com")
+  )
+  message <- suppressWarnings(
+    tryCatch(psl_diff(table, "bundled"), error = conditionMessage)
+  )
+  expect_true(grepl("row 2 has rule", message, fixed = TRUE, useBytes = TRUE))
+})
+
+test_that("psl_diff() rejects the rule spellings the parser rejects", {
+  rules <- psl_rules()[1:2, ]
+  expect_error(
+    psl_diff(transform(rules, canonical_rule = c("com", "net.")), "bundled"),
+    "`old` row 2 has rule \"net.\", which ends with a dot.",
+    fixed = TRUE
+  )
+  one_label <- transform(
+    rules,
+    canonical_rule = c("com", "!net"),
+    kind = c("normal", "exception")
+  )
+  expect_error(
+    psl_diff("bundled", one_label),
+    "`new` row 2 has rule \"!net\", but an exception rule needs at least two",
+    fixed = TRUE
+  )
+})
+
+test_that("a rule table rebuilds exactly what the parser recorded", {
+  parsed <- psl_load_source(bundled_dat_path())
+  table <- psl_diff_table_rules(as.data.frame(psl_rules()), "old")
+  columns <- c("section", "kind", "canonical_rule", "canonical_key", "labels")
+  expect_identical(table[columns], parsed[columns])
 })
 
 test_that("psl_diff() rejects a source file that is not a complete PSL", {

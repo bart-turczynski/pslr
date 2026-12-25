@@ -190,9 +190,11 @@ psl_check_not_modified <- function(
 # ---------------------------------------------------------------------------
 
 # A non-negative integer number of seconds, or `NA` when the value is absent,
-# negative, fractional, or otherwise not a delta-seconds integer. Only the
-# integer form is honored, which keeps parsing exact and free of any locale
-# dependency (no month or weekday names are ever involved).
+# negative, fractional, or otherwise not a delta-seconds integer. `Age`,
+# `max-age` and `Retry-After` are read with it. Only the integer form is
+# honored, which keeps parsing exact and free of any locale dependency: the
+# HTTP-date form of `Retry-After` needs C-locale month and weekday names, and a
+# wrong delay is worse than none.
 psl_delta_seconds <- function(value) {
   if (!is.character(value) || length(value) != 1L || is.na(value)) {
     return(NA_integer_)

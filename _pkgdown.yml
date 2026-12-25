@@ -51,6 +51,7 @@ reference:
       normalized. Offline.
     contents:
       - psl_version
+      - psl_identity
       - psl_rules
 
   - title: Freshness

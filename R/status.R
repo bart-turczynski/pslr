@@ -135,15 +135,17 @@ psl_status_missing_message <- function() {
 # The inspected snapshot
 # ---------------------------------------------------------------------------
 
-# Everything the inspected snapshot itself contributes. `state` is `NA` unless
-# inspection already decided the answer (`missing` or `unknown`), in which case
-# no source is consulted at all.
+# Everything the inspected snapshot itself contributes. `request_url` is the
+# address a cached snapshot was downloaded from, when that is known. `state` is
+# `NA` unless inspection already decided the answer (`missing` or `unknown`), in
+# which case no source is consulted at all.
 psl_status_snapshot_fields <- function(
   kind,
   checksum,
   ...,
   content_date = NA,
   retrieved_at = NA,
+  request_url = NA_character_,
   state = NA_character_,
   message = NA_character_
 ) {
@@ -153,6 +155,7 @@ psl_status_snapshot_fields <- function(
     checksum = checksum,
     content_date = content_date,
     retrieved_at = retrieved_at,
+    request_url = request_url,
     state = state,
     message = message
   )
@@ -182,33 +185,44 @@ psl_status_inspect_bundled <- function() {
 # The default engine's snapshot. Reading it lazily initializes the bundled
 # engine in this process, which is memory only -- no file is written.
 psl_status_inspect_active <- function() {
-  meta <- active_meta()
+  snapshot <- psl_default_engine()$snapshot
+  meta <- snapshot$meta
   if (identical(meta$source, "bundled")) {
     return(psl_status_inspect_bundled())
   }
   if (identical(meta$source, "path")) {
     return(psl_status_snapshot_fields("path", meta$checksum))
   }
-  psl_status_cache_snapshot(meta$checksum, fallback = meta$retrieved_at)
+  psl_status_cache_snapshot(
+    meta$checksum,
+    snapshot$request_url,
+    fallback = meta$retrieved_at
+  )
 }
 
 # Provenance of one cached snapshot, from its published descriptor. The active
 # snapshot can outlive its descriptor -- another process may have pruned it --
 # so the retrieval time the engine recorded is the fallback.
-psl_status_cache_snapshot <- function(checksum, fallback = NA_character_) {
+psl_status_cache_snapshot <- function(
+  checksum,
+  request_url,
+  fallback = NA_character_
+) {
   descriptor <- psl_read_snapshot_descriptor(checksum)
   if (is.null(descriptor)) {
     return(psl_status_snapshot_fields(
       "cache",
       checksum,
-      retrieved_at = psl_parse_list_date(fallback)
+      retrieved_at = psl_parse_list_date(fallback),
+      request_url = request_url
     ))
   }
   psl_status_snapshot_fields(
     "cache",
     checksum,
     content_date = psl_as_time(psl_snapshot_provenance(checksum)$content_date),
-    retrieved_at = psl_as_time(descriptor$first_retrieved_at)
+    retrieved_at = psl_as_time(descriptor$first_retrieved_at),
+    request_url = request_url
   )
 }
 
@@ -245,7 +259,7 @@ psl_status_inspect_cache <- function() {
       }
     ))
   }
-  psl_status_cache_snapshot(checksum)
+  psl_status_cache_snapshot(checksum, selection$request_url)
 }
 
 # No cache selection exists. A cache an older pslr left behind is no selection
@@ -333,47 +347,34 @@ psl_status_source <- function(inspected) {
   switch(
     inspected$kind,
     bundled = psl_status_read_source(psl_bundled_source_url()),
-    cache = psl_status_cache_source(inspected$checksum),
+    cache = psl_status_cache_source(inspected),
     psl_status_source_result()
   )
 }
 
 # Sources whose current record names exactly these bytes. Used only when the
-# selection carries no source, so a remotely derived snapshot still resolves.
+# selection carries no source, so a remotely derived snapshot still resolves. A
+# stream whose newest record cannot be read names nothing here.
 psl_status_source_scan <- function(checksum) {
-  root <- file.path(psl_cache_dir(), "sources")
-  if (!dir.exists(root)) {
-    return(character())
-  }
-  streams <- list.dirs(root, recursive = FALSE)
-  urls <- vapply(
-    streams,
-    function(dir) {
-      read <- psl_read_source_stream(dir)
-      if (!identical(read$status, "ok")) {
-        return(NA_character_)
-      }
-      if (identical(read$record$checksum, checksum)) {
-        read$record$request_url
-      } else {
-        NA_character_
-      }
+  named <- Filter(
+    \(read) {
+      identical(read$status, "ok") && identical(read$record$checksum, checksum)
     },
-    character(1L)
+    psl_read_source_streams()
   )
-  unique(unname(urls[!is.na(urls)]))
+  unique(vapply(named, \(read) read$record$request_url, character(1L)))
 }
 
-# Associate cached bytes with a source, in normative order: the selection's
-# own source identity, then the unique source that records these exact bytes.
+# Associate cached bytes with a source, in normative order: the address they
+# were downloaded from, then the unique source that records these exact bytes.
 # Several sources recording the same bytes is ambiguous, and ambiguity is
-# `unknown`.
-psl_status_cache_source <- function(checksum) {
-  selected <- psl_cache_selection()$request_url
-  if (!is.na(selected)) {
-    return(psl_status_read_source(selected))
+# `unknown`. For the active list the address is the one it was activated with:
+# the cache selection can meanwhile name another source.
+psl_status_cache_source <- function(inspected) {
+  if (!is.na(inspected$request_url)) {
+    return(psl_status_read_source(inspected$request_url))
   }
-  matches <- psl_status_source_scan(checksum)
+  matches <- psl_status_source_scan(inspected$checksum)
   if (length(matches) > 1L) {
     return(psl_status_source_result(
       state = "unknown",
@@ -389,17 +390,6 @@ psl_status_cache_source <- function(checksum) {
 # ---------------------------------------------------------------------------
 # State precedence
 # ---------------------------------------------------------------------------
-
-# The retained reminder interval, in whole days; the documented default when no
-# preference has been stored or the stored one cannot be read.
-psl_status_interval <- function() {
-  read <- psl_store_read(psl_reminder_stream_dir(), validate_psl_reminder_pref)
-  if (identical(read$status, "ok")) {
-    read$record$interval
-  } else {
-    psl_reminder_default_interval
-  }
-}
 
 # The freshness claim for a snapshot that IS associated with a source. Order
 # here is the normative precedence: unknown, then update_available, then
@@ -649,7 +639,8 @@ psl_status <- function(snapshot = "active", ..., now = psl_now()) {
   now <- psl_status_now(now)
   inspected <- psl_status_inspect(selector)
   source <- psl_status_source(inspected)
-  fields <- psl_status_resolve(inspected, source, now, psl_status_interval())
+  interval <- psl_reminder_read()$interval
+  fields <- psl_status_resolve(inspected, source, now, interval)
   new_psl_status(c(list(snapshot = selector), fields))
 }
 
@@ -693,6 +684,17 @@ psl_status_days <- function(days) {
   sprintf("%.1f days", days)
 }
 
+# The refresh to advise for a list from this source. A bare call asks the
+# official address, so for any other one the address has to be given.
+psl_refresh_advice <- function(request_url, activate = FALSE) {
+  call <- if (activate) "psl_refresh(activate = TRUE)" else "psl_refresh()"
+  if (identical(request_url, psl_official_url)) {
+    call
+  } else {
+    paste(call, "with the address of its source")
+  }
+}
+
 psl_status_detail <- function(x) {
   switch(
     x$state,
@@ -704,18 +706,23 @@ psl_status_detail <- function(x) {
     ),
     update_available = paste(
       "The last successful check found a newer list at this source.",
-      "Run psl_refresh(activate = TRUE) to fetch and use them."
+      "Run",
+      psl_refresh_advice(x$request_url, activate = TRUE),
+      "to fetch and use them."
     ),
     never_checked = paste(
       "No successful check has confirmed these bytes against the source.",
-      "Run psl_refresh() to check."
+      "Run",
+      psl_refresh_advice(x$request_url),
+      "to check."
     ),
     check_due = sprintf(
       paste(
         "The source last confirmed this list %s ago and the reminder",
-        "interval has since elapsed. Run psl_refresh() to check again."
+        "interval has since elapsed. Run %s to check again."
       ),
-      psl_status_days(x$check_age_days)
+      psl_status_days(x$check_age_days),
+      psl_refresh_advice(x$request_url)
     ),
     confirmed_current = sprintf(
       "The source confirmed this list %s ago.",

@@ -119,6 +119,48 @@ test_that("activating the download reports a confirmed current engine", {
 # Two processes, one source
 # ---------------------------------------------------------------------------
 
+test_that("one list has one retrieval date however it was activated", {
+  local_pslr_clean()
+  list_file <- write_test_list()
+  tagged <- c(etag = "\"v1\"")
+  local_fake_transport(list(
+    list(path = list_file, headers = tagged),
+    list(path = list_file, headers = tagged),
+    list(status = 304L)
+  ))
+  first <- "2026-07-01T00:00:00Z"
+  retrieved_after <- function(day, activate) {
+    acceptance_clock(sprintf("2026-07-%02dT00:00:00Z", day))
+    activate()
+    psl_version()$retrieved_at
+  }
+  refresh <- \() psl_refresh(acceptance_a, activate = TRUE, force = TRUE)
+  expect_identical(retrieved_after(1, refresh), first)
+  # The same bytes again: downloaded once more, then confirmed by a 304.
+  expect_identical(retrieved_after(5, refresh), first)
+  expect_identical(retrieved_after(9, refresh), first)
+  expect_identical(retrieved_after(9, \() psl_use("cache")), first)
+})
+
+test_that("the retrieval date is the one of the descriptor that was kept", {
+  local_pslr_clean()
+  acceptance_clock("2026-07-05T00:00:00Z")
+  body <- write_test_list()
+  local_fake_transport(list(list(path = body)))
+  copy <- write_test_list()
+  # Another process publishes the same bytes, from another source, after this
+  # one has built its engine and before it commits.
+  commit <- psl_commit_plan
+  local_mocked_bindings(psl_commit_plan = function(...) {
+    psl_with_publish_lock(
+      psl_publish_snapshot(copy, first_retrieved_at = "2026-07-04T00:00:00Z")
+    )
+    commit(...)
+  })
+  psl_refresh(acceptance_a, activate = TRUE)
+  expect_identical(psl_version()$retrieved_at, "2026-07-04T00:00:00Z")
+})
+
 test_that("the source lock is held across the request, not just the commit", {
   local_pslr_clean()
   acceptance_clock()

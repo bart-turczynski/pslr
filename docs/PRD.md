@@ -394,6 +394,8 @@ psl_use(source = c("bundled", "cache", "path"), path = NULL)
 
 psl_version()
 
+psl_identity(engine = psl_default_engine())
+
 psl_rules(section = c("all", "icann", "private"))
 
 psl_engine(source = c("bundled", "path"), path = NULL)
@@ -482,12 +484,23 @@ rule sets is deferred.
 - `unicode_version` identifies the Unicode data version used by that profile.
 - Backend selection is not part of result identity because backend parity is a
   release requirement; it may be exposed separately for diagnostics.
+- `retrieved_at` of a cached list is the time its exact bytes were first
+  downloaded, however the list was activated. A later check of the same list
+  does not change it, whether the server answers `304` or sends the same bytes.
 - Unavailable metadata is typed `NA`, not omitted. `checksum` includes its
   algorithm prefix.
 
 The normalization identifiers describe the implementation used by the current
 R session, including when the active list came from the package, cache, or a
 custom path.
+
+`psl_identity()` returns the checksum of an engine's list as one string,
+`"sha256:<hex>"`; for the active list it equals `psl_version()$checksum`. It
+exists so that a caller can ask before every lookup whether the list has
+changed, and therefore builds no data frame. It covers the source bytes only,
+not the normalizer, so a cache kept across sessions also needs the
+normalization columns of `psl_version()`. Its `engine` argument behaves as in
+the query functions.
 
 `psl_rules()` returns a base `data.frame` with stable columns:
 `rule`, `canonical_rule`, `kind`, `section`, and `labels`. `labels` is integer
@@ -541,6 +554,10 @@ validated `200` or a usable `304` may *establish* remote freshness.
   check found a newer list at the source), `never_checked` (source known,
   never confirmed), `check_due` (confirmed, but the retained reminder interval
   has elapsed), `confirmed_current` (confirmed, interval not elapsed);
+- compares a cached list with the address it was downloaded from. The active
+  list keeps the address it was activated with, whatever the cache selects by
+  then. When no address is recorded, the one source whose last check found
+  exactly these bytes stands in; several such sources are `unknown`;
 - compares lists downloaded from one address by checksum, where a different one
   is newer. The bundled list is compared with the official download by the
   `COMMIT` and `VERSION` lines that only the download carries: the same commit is
@@ -568,7 +585,8 @@ validated `200` or a usable `304` may *establish* remote freshness.
 - when enabled, a *direct* `library(pslr)` attach evaluates the offline status
   path and may emit at most one `packageStartupMessage()` per R session, only
   for `never_checked`, `check_due`, or `update_available`, and for the last of
-  those suggests activation rather than a further download;
+  those suggests `psl_use("cache")` when the cache selects the newer list and
+  `psl_refresh(activate = TRUE)` when it selects another one;
 - namespace import is silent, `suppressPackageStartupMessages()` works as usual,
   detach and reattach does not repeat the message, and any failure evaluating
   the reminder degrades to silence.

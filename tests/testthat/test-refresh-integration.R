@@ -303,13 +303,75 @@ test_that("both published snapshots survive an update", {
   expect_identical(psl_snapshot_integrity(updated$checksum, TRUE), "ok")
 })
 
+test_that("a refresh parses each list at most once", {
+  local_pslr_clean()
+  local_clock()
+  body <- write_test_list()
+  etag <- c(ETag = "\"v1\"")
+  local_fake_transport(list(
+    list(headers = etag, path = body),
+    list(headers = etag, path = body),
+    list(status = 304L)
+  ))
+  parsed <- new.env(parent = emptyenv())
+  read_list <- read_psl_file
+  local_mocked_bindings(read_psl_file = function(path) {
+    parsed$n <- parsed$n + 1L
+    read_list(path)
+  })
+  parses <- function(...) {
+    parsed$n <- 0L
+    outcome <- psl_refresh(refresh_url, ...)$outcome
+    stats::setNames(parsed$n, outcome)
+  }
+  expect_identical(parses(activate = TRUE), c(updated = 1L))
+  downloaded <- psl_rules()
+  expect_identical(
+    parses(activate = TRUE, force = TRUE),
+    c(downloaded_unchanged = 1L)
+  )
+  # Nothing was downloaded, so the stored list is read, for activation only.
+  expect_identical(
+    parses(activate = TRUE, force = TRUE),
+    c(not_modified = 1L)
+  )
+  expect_identical(psl_rules(), downloaded)
+  expect_identical(parses(activate = TRUE), c(skipped_recently = 1L))
+  expect_identical(parses(), c(skipped_recently = 0L))
+})
+
+test_that("the rules in use are those of the list that is saved", {
+  local_pslr_clean()
+  local_clock()
+  transport <- local_fake_transport(list(list(
+    path = write_test_list(c("com", "first.example"))
+  )))
+  before <- psl_version()
+  # The staged file changes after it was parsed.
+  expect_error(
+    withCallingHandlers(
+      psl_refresh(refresh_url, activate = TRUE),
+      warning = function(w) {
+        write_test_list("second.example", transport$requests[[1L]]$destfile)
+        invokeRestart("muffleWarning")
+      }
+    ),
+    class = "pslr_refresh_publication_error"
+  )
+  expect_identical(psl_version(), before)
+})
+
 test_that("exact same-section duplicates warn once and are deduplicated", {
   local_pslr_clean()
   local_clock()
   dup <- write_test_list(c("com", "duplicate.example"))
   local_fake_transport(list(list(path = dup)))
 
-  expect_warning(psl_refresh(refresh_url, activate = TRUE), "duplicate")
+  warned <- testthat::capture_warnings(
+    psl_refresh(refresh_url, activate = TRUE)
+  )
+  expect_length(warned, 1L)
+  expect_match(warned, "duplicate")
   expect_identical(
     anyDuplicated(paste(psl_rules()$section, psl_rules()$canonical_rule)),
     0L

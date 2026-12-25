@@ -13,7 +13,8 @@ snapshot \code{\link[=psl_use]{psl_use()}} would resolve, i.e. the current cache
 path to a local PSL source file, a \code{psl_engine} from \code{\link[=psl_engine]{psl_engine()}}, or a
 rule table with the \code{\link[=psl_rules]{psl_rules()}} schema. \code{"bundled"} and \code{"cache"} are
 reserved names, so a file with either of those names must be given as a
-path carrying a directory component.}
+path carrying a directory component. A rule table may not hold a rule that
+a source file may not, such as one with a final dot.}
 
 \item{...}{These dots are for future extension and must be empty.}
 }

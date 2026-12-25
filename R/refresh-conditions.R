@@ -59,7 +59,6 @@ psl_refresh_error_data_fields <- c(
   "retry_after",
   "limit_bytes",
   "bytes_downloaded",
-  "checksum",
   "reason",
   "lock",
   "timeout"
@@ -72,7 +71,6 @@ psl_refresh_error_classes <- c(
   pslr_refresh_http_status_error = "http_status_error",
   pslr_refresh_response_limit_error = "response_limit_error",
   pslr_refresh_validation_error = "validation_error",
-  pslr_refresh_local_corruption_error = "local_corruption_error",
   pslr_refresh_schema_error = "schema_error",
   pslr_refresh_publication_error = "publication_error"
 )
@@ -272,39 +270,12 @@ psl_refresh_validation_error <- function(message, request_url = NA_character_) {
   )
 }
 
-psl_refresh_local_corruption_error <- function(
-  message,
-  checksum = NA_character_
-) {
-  psl_refresh_error(
-    message,
-    "pslr_refresh_local_corruption_error",
-    checksum = checksum
-  )
-}
-
 psl_refresh_schema_error <- function(message) {
   psl_refresh_error(message, "pslr_refresh_schema_error")
 }
 
 psl_refresh_publication_error <- function(message) {
   psl_refresh_error(message, "pslr_refresh_publication_error")
-}
-
-# `Retry-After` as a whole number of seconds, or `NA` when absent or malformed.
-# Only the delta-seconds form is honored: the HTTP-date form needs C-locale
-# month and weekday names to parse portably, and a wrong answer here would
-# either suppress a legitimate retry or invent one. An unparsed value is simply
-# dropped -- the error is still raised, it just carries no delay.
-psl_retry_after_seconds <- function(value) {
-  if (!is.character(value) || length(value) != 1L || is.na(value)) {
-    return(NA_integer_)
-  }
-  value <- trimws(value)
-  if (!grepl("^[0-9]{1,9}$", value)) {
-    return(NA_integer_)
-  }
-  as.integer(value)
 }
 
 # ---------------------------------------------------------------------------
@@ -503,7 +474,6 @@ psl_refresh_error_display <- c(
   "reason",
   "lock",
   "timeout",
-  "checksum",
   "request_url",
   "effective_url"
 )

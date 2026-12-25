@@ -21,6 +21,24 @@ psl_marker_re <- paste0(
 # A line that looks like a marker (so typos are rejected) but may be malformed.
 psl_marker_like_re <- "^//[[:space:]]*==="
 
+# The marker that a rule kind puts before its canonical labels. `psl_diff()`
+# takes rule tables apart and puts them together with the same three.
+psl_rule_markers <- c(normal = "", wildcard = "*.", exception = "!")
+
+# Rule text without the marker of its kind, and the reverse. Vectorized; the
+# text must carry the marker that `kind` names. A normal rule has none and is
+# not touched, because `substring()` stops on text that is not valid UTF-8.
+psl_strip_marker <- function(rule, kind) {
+  marked <- kind != "normal"
+  width <- nchar(psl_rule_markers[kind[marked]])
+  rule[marked] <- substring(rule[marked], width + 1L)
+  rule
+}
+
+psl_add_marker <- function(key, kind) {
+  paste0(psl_rule_markers[kind], key)
+}
+
 # Abort with a structured, testable condition that carries the offending source
 # line. Messages never echo a whole input file (PRD s9).
 psl_parse_abort <- function(reason, line = NULL) {
@@ -77,7 +95,7 @@ psl_strip_exception <- function(literal, line) {
   kind <- "normal"
   if (startsWith(literal, "!")) {
     kind <- "exception"
-    literal <- substring(literal, 2L)
+    literal <- psl_strip_marker(literal, kind)
     if (!nzchar(literal)) {
       psl_parse_abort("exception rule has no labels after '!'", line)
     }
@@ -216,12 +234,6 @@ psl_build_rule_record <- function(token, section, number) {
     )
   }
 
-  canonical_rule <- switch(
-    parsed$kind,
-    wildcard = paste0("*.", normalized),
-    exception = paste0("!", normalized),
-    normalized
-  )
   depth <- length(strsplit(normalized, ".", fixed = TRUE)[[1]]) +
     (parsed$kind == "wildcard")
   # The public suffix an exception names is the rule without its first label,
@@ -235,7 +247,7 @@ psl_build_rule_record <- function(token, section, number) {
     raw = token,
     section = section,
     kind = parsed$kind,
-    canonical_rule = canonical_rule,
+    canonical_rule = psl_add_marker(normalized, parsed$kind),
     canonical_key = normalized,
     labels = depth
   )

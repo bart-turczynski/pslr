@@ -308,8 +308,7 @@ psl_fetch_with_policy <- function(
       current,
       destfile,
       ...,
-      headers = c(headers, validator),
-      follow_redirects = FALSE
+      headers = c(headers, validator)
     ))
     if (!identical(psl_response_class(response), "redirect")) {
       return(list(
@@ -320,7 +319,7 @@ psl_fetch_with_policy <- function(
         validator_sent = length(validator) > 0L
       ))
     }
-    unlink(destfile)
+    psl_unlink(destfile)
     if (followed >= max_redirects) {
       stop(psl_refresh_url_policy_error(
         sprintf("Refresh refused: more than %d redirects.", max_redirects),

@@ -62,50 +62,6 @@ psl_verify_checksum <- function(path, expected) {
   identical(found, identity)
 }
 
-# Validate, parse, and index a PSL source file under the runtime normalizer.
-# Enforces the size ceiling, applies the lenient runtime duplicate policy (warn
-# and deduplicate exact same-section duplicates; conflicting kinds are fatal),
-# and requires both official sections (PRD s7.4, s8.1). Returns the rule table.
-psl_load_source <- function(path, what = "list") {
-  size <- file.size(path)
-  if (is.na(size)) {
-    stop(sprintf("%s source file not readable: %s", what, path), call. = FALSE)
-  }
-  max_bytes <- psl_max_source_bytes()
-  if (size > max_bytes) {
-    stop(
-      sprintf(
-        "%s source is %.0f bytes, over the %.0f-byte maximum.",
-        what,
-        size,
-        max_bytes
-      ),
-      call. = FALSE
-    )
-  }
-  rules <- apply_duplicate_policy(read_psl_file(path), mode = "lenient")
-  have <- unique(rules$section)
-  if (!all(c("icann", "private") %in% have)) {
-    stop(
-      sprintf(
-        "%s needs both an ICANN and a PRIVATE section (official markers).",
-        what
-      ),
-      call. = FALSE
-    )
-  }
-  rules
-}
-
-# Refuse a cache that cannot be trusted, naming the specific fault and the call
-# that repairs it.
-psl_cache_corrupt <- function(detail, repair = "psl_refresh(force = TRUE)") {
-  stop(
-    sprintf("PSL cache is corrupt: %s. Run %s.", detail, repair),
-    call. = FALSE
-  )
-}
-
 # ---------------------------------------------------------------------------
 # Conditional refresh (freshness v2)
 # ---------------------------------------------------------------------------
@@ -183,50 +139,34 @@ psl_record_failed_attempt <- function(request_url, state, cnd, now) {
   invisible(NULL)
 }
 
-# Where the bytes for this plan's snapshot can be read right now: freshly
-# downloaded and validated bytes when the response carried a body, and the
-# already-published snapshot otherwise (a skip or a `304`).
-psl_plan_bytes_path <- function(plan) {
-  if (!is.na(plan$path)) plan$path else psl_snapshot_bytes_path(plan$checksum)
-}
-
 # Build the COMPLETE candidate engine for a plan, before anything is committed.
 # Everything that can fail -- reading, parsing, validating, and compiling the
 # matcher -- happens here, so the post-commit activation is a single assignment
-# that cannot fail. The recorded path is the snapshot's published location,
-# which is content-addressed and therefore known before publication.
-psl_refresh_engine <- function(plan, state) {
-  path <- psl_plan_bytes_path(plan)
-  rules <- if (is.na(plan$path)) {
-    psl_load_source(path, "cache")
-  } else {
-    # Accepting the response already parsed these exact bytes and emitted any
-    # duplicate-rule warning; re-parsing them to build the engine must not
-    # repeat it, or one refresh would warn twice about one list.
-    suppressWarnings(psl_load_source(path, "cache"))
-  }
-  retrieved_at <- if (is.null(plan$state)) {
-    psl_state_field(state, "retrieved_at")
-  } else {
-    plan$state$retrieved_at
-  }
-  meta <- psl_meta(
-    source = "cache",
-    path = psl_snapshot_bytes_path(plan$checksum),
-    retrieved_at = retrieved_at,
-    size = as.integer(file.size(path)),
-    checksum = plan$checksum
+# that cannot fail. Accepting a download already parsed it. A skip or a `304`
+# parsed nothing yet, so the stored list is read.
+psl_refresh_engine <- function(plan) {
+  new_psl_engine(
+    if (is.null(plan$rules)) {
+      psl_stored_list(plan$checksum, plan$request_url)
+    } else {
+      psl_cached_list(
+        plan$rules,
+        plan$checksum,
+        size = as.integer(file.size(plan$path)),
+        first_retrieved_at = plan$descriptor$first_retrieved_at,
+        request_url = plan$request_url
+      )
+    }
   )
-  new_psl_engine(new_psl_snapshot(rules, meta))
 }
 
 # The same, with a list that cannot be read or parsed as a classed error. Fresh
 # bytes were parsed when they were accepted, so this is a cached list that an
 # older pslr accepted and this one does not. The parser's own message can quote
 # the list, so it stays out, as it does for a response body.
-psl_refresh_engine_classed <- function(plan, state) {
+psl_refresh_engine_classed <- function(plan) {
   tryCatch(
-    psl_refresh_engine(plan, state),
+    psl_refresh_engine(plan),
     error = function(cnd) {
       stop(psl_refresh_validation_error(
         "Refresh failed: this pslr cannot use the cached list of this source.",
@@ -279,8 +219,9 @@ psl_commit_plan_classed <- function(request_url, plan) {
   )
 }
 
-# Turn a committed plan into the single public success value.
-psl_refresh_result_of <- function(plan, activated) {
+# Turn a committed plan into the single public success value. `snapshot` is the
+# descriptor of the list as published.
+psl_refresh_result_of <- function(plan, activated, snapshot) {
   new_psl_refresh_result(
     outcome = plan$outcome,
     request_url = plan$request_url,
@@ -292,7 +233,7 @@ psl_refresh_result_of <- function(plan, activated) {
     activated = activated,
     validator = plan$validator,
     bytes_downloaded = plan$bytes_downloaded,
-    snapshot = psl_read_snapshot_descriptor(plan$checksum)
+    snapshot = snapshot
   )
 }
 
@@ -301,7 +242,7 @@ psl_refresh_result_of <- function(plan, activated) {
 psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
   psl_check_empty_dots(...)
   destfile <- psl_refresh_destfile()
-  on.exit(unlink(destfile), add = TRUE)
+  on.exit(psl_unlink(destfile), add = TRUE)
   plan <- psl_refresh_transition(
     request_url,
     destfile,
@@ -309,12 +250,18 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
     now = now,
     force = force
   )
-  engine <- if (activate) psl_refresh_engine_classed(plan, state) else NULL
+  engine <- if (activate) psl_refresh_engine_classed(plan) else NULL
   psl_commit_plan_classed(request_url, plan)
+  published <- psl_read_snapshot_descriptor(plan$checksum)
   if (!is.null(engine)) {
+    # The commit keeps the descriptor of a list that was downloaded before, by
+    # this or another process, so only now is the first download known.
+    if (!is.null(published)) {
+      engine$snapshot$meta$retrieved_at <- published$first_retrieved_at
+    }
     psl_activate_engine(engine)
   }
-  psl_refresh_result_of(plan, activate)
+  psl_refresh_result_of(plan, activate, published)
 }
 
 # Everything that happens while the source lock is held.
@@ -462,111 +409,9 @@ psl_refresh <- function(
   invisible(result)
 }
 
-# The checksum the current cache selection names, or NULL when there is no
-# selection. A selection record that cannot be read is an error: an older one
-# behind it would silently bring back an older list.
-psl_selected_cache_checksum <- function() {
-  selection <- psl_cache_selection()
-  if (identical(selection$status, "newer")) {
-    stop(psl_newer_format_message(), call. = FALSE)
-  }
-  if (identical(selection$status, "damaged")) {
-    psl_cache_corrupt(
-      "the record of the selected list is damaged",
-      repair = "psl_refresh()"
-    )
-  }
-  if (is.na(selection$checksum)) NULL else selection$checksum
-}
-
-# Build the snapshot the current cache selection names. Returns NULL when no
-# selection exists; a selection that exists but does not resolve is corruption
-# and is reported with remediation rather than skipped. Pure: reads local state
-# and builds the snapshot without touching session state, so `psl_diff()` can
-# resolve `"cache"` without activating it.
-psl_selected_cache_snapshot <- function() {
-  checksum <- psl_selected_cache_checksum()
-  if (is.null(checksum)) {
-    return(NULL)
-  }
-  integrity <- psl_snapshot_integrity(checksum, verify = TRUE)
-  if (!identical(integrity, "ok")) {
-    if (psl_snapshot_is_newer(checksum)) {
-      stop(psl_newer_format_message(), call. = FALSE)
-    }
-    psl_cache_corrupt(switch(
-      integrity,
-      missing = "source file is missing",
-      checksum_mismatch = "checksum mismatch",
-      "snapshot metadata is unreadable"
-    ))
-  }
-  descriptor <- psl_read_snapshot_descriptor(checksum)
-  path <- psl_snapshot_bytes_path(checksum)
-  meta <- psl_meta(
-    source = "cache",
-    path = path,
-    retrieved_at = descriptor$first_retrieved_at,
-    size = descriptor$size,
-    checksum = checksum
-  )
-  new_psl_snapshot(psl_load_source(path, "cache"), meta)
-}
-
-# The snapshot `psl_use("cache")` resolves to: the one the cache selection
-# names. Errors -- with remediation -- when there is no selection, saying so
-# when the reason is a cache only an older pslr could read. Pure, offline, and
-# shared with `psl_diff()`.
-# @noRd
-cache_snapshot <- function() {
-  selected <- psl_selected_cache_snapshot()
-  if (!is.null(selected)) {
-    return(selected)
-  }
-  old_cache <- psl_old_cache_message()
-  if (!is.null(old_cache)) {
-    stop(old_cache, call. = FALSE)
-  }
-  stop(
-    "No validated PSL cache found. Run psl_refresh(activate = TRUE) ",
-    "first, or use psl_use(\"bundled\").",
-    call. = FALSE
-  )
-}
-
 psl_activate_cache <- function() {
   psl_activate_snapshot(cache_snapshot())
   invisible(psl_version())
-}
-
-# Build the snapshot descriptor for a custom PSL source file. Validates the
-# path, loads and validates the source under the runtime normalizer, and pairs
-# it with the path-source metadata. Pure: builds and returns the snapshot
-# without touching session state; errors on a missing/NULL path exactly as
-# `psl_use("path")` does today.
-# @noRd
-path_snapshot <- function(path) {
-  bad_path <- is.null(path) ||
-    !is.character(path) ||
-    length(path) != 1L ||
-    is.na(path)
-  if (bad_path) {
-    stop(
-      "`path` must be a single file path when `source = \"path\"`.",
-      call. = FALSE
-    )
-  }
-  if (!file.exists(path)) {
-    stop(sprintf("PSL source file not found: %s", path), call. = FALSE)
-  }
-  rules <- psl_load_source(path, "custom path list")
-  meta <- psl_meta(
-    source = "path",
-    path = normalizePath(path),
-    size = as.integer(file.size(path)),
-    checksum = psl_source_checksum(path)
-  )
-  new_psl_snapshot(rules, meta)
 }
 
 psl_activate_path <- function(path) {

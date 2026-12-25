@@ -94,6 +94,17 @@ name_like <- function(out, domain) {
   out
 }
 
+# Refuse an `engine` argument that is not one, for every function that has it.
+psl_check_engine <- function(engine) {
+  if (!inherits(engine, "psl_engine")) {
+    stop(
+      "`engine` must be a `psl_engine` object, e.g. from `psl_engine()`.",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
 # Build the shared per-element result columns used by every public function.
 # Returns a plain LIST of parallel column vectors (not a data.frame): canonical
 # ASCII (no terminal dot) match fields plus the input status, canonical host,
@@ -116,12 +127,7 @@ psl_query_cols <- function(
   invalid,
   fields = psl_result_char_cols
 ) {
-  if (!inherits(engine, "psl_engine")) {
-    stop(
-      "`engine` must be a `psl_engine` object, e.g. from `psl_engine()`.",
-      call. = FALSE
-    )
-  }
+  psl_check_engine(engine)
   canon <- psl_canonicalize(domain, invalid)
   n <- length(canon$input)
   valid <- canon$status == "ok"

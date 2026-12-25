@@ -19,12 +19,17 @@ test_that("a request normalizes header names and keeps its staging path", {
   expect_named(request$headers, "if-none-match")
   expect_equal(unname(request$headers), "\"abc\"")
   expect_match(request$destfile, "body\\.part$")
-  expect_false(request$follow_redirects)
 })
 
-test_that("a request defaults to one redirect hop at a time", {
-  expect_false(local_request()$follow_redirects)
-  expect_true(local_request(follow_redirects = TRUE)$follow_redirects)
+test_that("the curl adapter follows no redirect by itself", {
+  skip_if_not_installed("curl")
+  built <- new.env()
+  local_mocked_bindings(
+    new_handle = function(...) built$options <- list(...),
+    .package = "curl"
+  )
+  psl_curl_handle(local_request())
+  expect_false(built$options$followlocation)
 })
 
 test_that("a request carries separate connect and total timeouts", {
@@ -57,7 +62,6 @@ test_that("a request rejects header values that could split the request", {
 test_that("a request rejects malformed scalars", {
   expect_error(local_request(timeout = 0), "positive number")
   expect_error(local_request(connect_timeout = NA_real_), "positive number")
-  expect_error(local_request(follow_redirects = NA), "TRUE or FALSE")
   expect_error(local_request(nonsense = 1), "Unexpected argument")
 })
 
@@ -154,7 +158,7 @@ test_that("a curl validator holding a 0xff byte is read as sent", {
   )
   fetched <- list(status_code = 304L, url = request$url, headers = block)
 
-  response <- psl_curl_response(fetched, NULL, request)
+  response <- psl_curl_response(fetched, request)
 
   expect_identical(
     charToRaw(psl_response_header(response, "etag")),
@@ -169,8 +173,7 @@ test_that("a response exposes status, headers, effective URL, and body", {
     headers = c("ETag" = "\"v1\"", "Content-Type" = "text/plain"),
     effective_url = "https://cdn.example.org/list.dat",
     body_path = "/tmp/body",
-    bytes_downloaded = 42L,
-    redirects = 1L
+    bytes_downloaded = 42L
   )
 
   expect_s3_class(response, "psl_transport_response")
@@ -179,7 +182,6 @@ test_that("a response exposes status, headers, effective URL, and body", {
   expect_equal(psl_response_header(response, "ETag"), "\"v1\"")
   expect_equal(response$effective_url, "https://cdn.example.org/list.dat")
   expect_equal(response$bytes_downloaded, 42L)
-  expect_equal(response$redirects, 1L)
 })
 
 test_that("an absent response header reads as NA", {
@@ -600,7 +602,7 @@ test_that("a decoded body over the ceiling is rejected and discarded", {
   fetched <- list(status_code = 200L, url = request$url, headers = raw())
 
   cnd <- tryCatch(
-    psl_curl_response(fetched, NULL, request),
+    psl_curl_response(fetched, request),
     condition = identity
   )
 
@@ -619,7 +621,7 @@ test_that("a 304 response reports no body and discards the staging file", {
     headers = charToRaw("HTTP/1.1 304 Not Modified\r\nETag: \"v2\"\r\n\r\n")
   )
 
-  response <- psl_curl_response(fetched, NULL, request)
+  response <- psl_curl_response(fetched, request)
 
   expect_equal(response$status, 304L)
   expect_equal(response$body_path, NA_character_)
@@ -638,7 +640,7 @@ test_that("a 200 response reports the staged body and its byte count", {
     headers = charToRaw("HTTP/1.1 200 OK\r\nETag: \"v3\"\r\n\r\n")
   )
 
-  response <- psl_curl_response(fetched, NULL, request)
+  response <- psl_curl_response(fetched, request)
 
   expect_equal(response$status, 200L)
   expect_equal(response$body_path, request$destfile)
@@ -664,7 +666,7 @@ test_that("one header byte that is not valid UTF-8 drops no other header", {
   )
   fetched <- list(status_code = 503L, url = request$url, headers = block)
 
-  expect_no_condition(response <- psl_curl_response(fetched, NULL, request))
+  expect_no_condition(response <- psl_curl_response(fetched, request))
   expect_equal(psl_response_header(response, "etag"), "\"v4\"")
   expect_equal(
     psl_response_header(response, "last-modified"),
@@ -687,7 +689,7 @@ test_that("a valid UTF-8 header block parses as before", {
   )))
   fetched <- list(status_code = 304L, url = request$url, headers = block)
 
-  response <- psl_curl_response(fetched, NULL, request)
+  response <- psl_curl_response(fetched, request)
 
   expect_equal(psl_response_header(response, "etag"), "\"v5\"")
   expect_equal(psl_response_header(response, "x-name"), value)
@@ -710,7 +712,7 @@ test_that("a valid UTF-8 header beside an invalid one is read as sent", {
   )
   fetched <- list(status_code = 200L, url = request$url, headers = block)
 
-  response <- psl_curl_response(fetched, NULL, request)
+  response <- psl_curl_response(fetched, request)
 
   expect_identical(
     charToRaw(psl_response_header(response, "etag")),
@@ -729,7 +731,7 @@ test_that("an empty or missing header block reads as no headers", {
   request <- local_request()
   writeLines("", request$destfile)
   fetched <- list(status_code = 304L, url = request$url, headers = raw())
-  response <- psl_curl_response(fetched, NULL, request)
+  response <- psl_curl_response(fetched, request)
   expect_length(response$headers, 0L)
 })
 
@@ -749,7 +751,7 @@ test_that("an obs-text ETag from curl reaches If-None-Match byte for byte", {
   )
   fetched <- list(status_code = 200L, url = staging$url, headers = block)
 
-  response <- psl_curl_response(fetched, NULL, staging)
+  response <- psl_curl_response(fetched, staging)
   expect_identical(charToRaw(psl_response_header(response, "etag")), etag)
 
   stored <- psl_validator_update(NA_character_, NA_character_, response$headers)
@@ -868,8 +870,7 @@ test_that("a response reports its first invalid field, in a fixed order", {
     status = "`status` must be a single HTTP status code.",
     effective_url = "`effective_url` must be a single string or NA.",
     body_path = "`body_path` must be a single string or NA.",
-    bytes_downloaded = "`bytes_downloaded` must be a non-negative count.",
-    redirects = "`redirects` must be a non-negative count or NA."
+    bytes_downloaded = "`bytes_downloaded` must be a non-negative count."
   )
   fields <- good
   fields[names(messages)] <- list(-1L)
@@ -895,18 +896,6 @@ test_that("a response byte count is a single whole number, never unknown", {
     expect_error(
       new_psl_transport_response(200L, bytes_downloaded = count),
       "`bytes_downloaded` must be a non-negative count.",
-      fixed = TRUE
-    )
-  }
-})
-
-test_that("a response redirect count may be unknown but not negative", {
-  unknown <- new_psl_transport_response(200L, redirects = NA_integer_)
-  expect_identical(unknown$redirects, NA_integer_)
-  for (redirects in list(NULL, NA, "1", -1L, 1:2, integer())) {
-    expect_error(
-      new_psl_transport_response(200L, redirects = redirects),
-      "`redirects` must be a non-negative count or NA.",
       fixed = TRUE
     )
   }

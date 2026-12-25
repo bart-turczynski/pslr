@@ -275,6 +275,68 @@ test_that("an active snapshot older than the source is update_available", {
   expect_match(status_lines(status), "is not active")
 })
 
+test_that("the active list is compared with the source it came from", {
+  first <- "https://first.example/psl.dat"
+  second <- "https://second.example/psl.dat"
+  activate <- list(
+    refresh = \() psl_refresh(first, activate = TRUE),
+    use = \() {
+      psl_refresh(first)
+      psl_use("cache")
+    }
+  )
+  for (how in names(activate)) {
+    local_pslr_clean()
+    local_fake_transport(list(
+      list(path = write_test_list()),
+      list(path = write_test_list("other.example"))
+    ))
+    activate[[how]]()
+    # Selects a list of another source, and activates nothing.
+    psl_refresh(second)
+    active <- psl_status("active")
+    expect_identical(active$request_url, first, info = how)
+    expect_identical(active$state, "confirmed_current", info = how)
+    expect_identical(active$source_checksum, active$checksum, info = how)
+    expect_identical(psl_status("cache")$request_url, second, info = how)
+  }
+})
+
+test_that("the advice for another source asks for its address", {
+  local_pslr_clean()
+  advice <- function(state, url) {
+    row <- psl_status("bundled", now = status_now)
+    row$state <- state
+    row$request_url <- url
+    row$check_age_days <- 9
+    gsub("\\s+", " ", status_lines(row))
+  }
+  for (state in c("update_available", "never_checked", "check_due")) {
+    expect_no_match(advice(state, psl_official_url), "with the address")
+    expect_match(
+      advice(state, "https://lists.example/psl.dat"),
+      "\\) with the address of its source to"
+    )
+  }
+})
+
+test_that("one status call reads the cache selection once", {
+  local_pslr_clean()
+  seed_confirmed_cache()
+  reads <- new.env(parent = emptyenv())
+  reads$n <- 0L
+  read_selection <- psl_cache_selection
+  local_mocked_bindings(psl_cache_selection = function() {
+    reads$n <- reads$n + 1L
+    read_selection()
+  })
+  expect_identical(
+    psl_status("cache", now = status_now)$state,
+    "confirmed_current"
+  )
+  expect_identical(reads$n, 1L)
+})
+
 test_that("a corrupt selection record degrades to unknown, not an error", {
   local_pslr_clean()
   seed_confirmed_cache()

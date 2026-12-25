@@ -28,15 +28,14 @@ psl_config_dir <- function() {
   getOption("pslr.config_dir", tools::R_user_dir("pslr", "config"))
 }
 
+# Directory holding one stream directory per source.
+psl_sources_dir <- function() file.path(psl_cache_dir(), "sources")
+
 # Stream directory for one source's append-only state. The directory name is a
 # digest of the normalized request URL, so a directory listing never leaks a
 # private source URL.
 psl_source_stream_dir <- function(normalized_url) {
-  file.path(
-    psl_cache_dir(),
-    "sources",
-    psl_source_stream_name(normalized_url)
-  )
+  file.path(psl_sources_dir(), psl_source_stream_name(normalized_url))
 }
 
 # Stream directory naming which snapshot `psl_use("cache")` resolves to.
@@ -47,6 +46,14 @@ psl_selection_stream_dir <- function() {
 # Stream directory for the attach-reminder preference.
 psl_reminder_stream_dir <- function() {
   file.path(psl_config_dir(), "reminder")
+}
+
+# Delete `path` and nothing else. `unlink()` expands wildcards by default, so in
+# a cache folder named `a[1]` it would delete files in a sibling folder `a1`.
+# Every deletion in the cache goes through here. Returns what `unlink()` does.
+psl_unlink <- function(path, recursive = FALSE) {
+  # Without wildcards `unlink()` leaves a leading `~` alone as well.
+  unlink(path.expand(path), recursive = recursive, expand = FALSE)
 }
 
 # ---------------------------------------------------------------------------
@@ -319,7 +326,7 @@ psl_store_append <- function(dir, build, validate = NULL) {
     )
   }
   tmp <- tempfile(pattern = "tmp-", tmpdir = dir, fileext = ".part")
-  on.exit(unlink(tmp), add = TRUE)
+  on.exit(psl_unlink(tmp), add = TRUE)
   psl_write_record(record, tmp)
   if (!file.rename(tmp, target)) {
     stop(
@@ -357,8 +364,8 @@ psl_store_compact <- function(dir, keep = 2L, validate = NULL) {
   floor_generation <- utils::tail(valid_numbers, as.integer(keep))[[1L]]
   numbers <- vapply(entries, \(e) e$generation, integer(1L))
   paths <- vapply(entries[numbers < floor_generation], \(e) e$path, "")
-  # `unlink()` collapses a whole vector into one status, so delete one file at
-  # a time and report only what actually went away.
-  failures <- vapply(paths, unlink, integer(1L))
+  # Deleting returns one status for a whole vector of paths, so delete one file
+  # at a time and report only what actually went away.
+  failures <- vapply(paths, psl_unlink, integer(1L))
   invisible(unname(paths[failures == 0L]))
 }

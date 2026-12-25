@@ -59,8 +59,9 @@ reattaching does not repeat it.
 The message appears only for the three states where local evidence supports
 advice: \code{"never_checked"}, \code{"check_due"}, and \code{"update_available"}. For
 \code{"update_available"} the newer snapshot is already stored locally, so the
-message suggests activating it with \code{psl_use("cache")} rather than fetching
-anything again. Any failure while evaluating the reminder -- damaged cache
+message suggests activating it with \code{psl_use("cache")} when that is the
+snapshot the cache selects, and with \code{psl_refresh(activate = TRUE)}
+otherwise. Any failure while evaluating the reminder -- damaged cache
 state included -- degrades to silence, so attaching the package cannot break.
 }
 \examples{
