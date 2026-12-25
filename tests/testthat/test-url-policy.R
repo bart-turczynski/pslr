@@ -433,8 +433,7 @@ test_that("a redirect to an address that is not valid UTF-8 is refused (#27)", {
   expect_identical(headers, c(server = "<b1>"))
   # Nor is a second one followed instead.
   twice <- psl_normalize_headers(list(
-    Location = "/li\xb1t.dat",
-    Location = "/ok.dat"
+    Location = c("/li\xb1t.dat", "/ok.dat")
   ))
   expect_length(twice, 0L)
   utf8 <- psl_normalize_headers(c(Location = "/li\xc3\xb1t.dat"))
