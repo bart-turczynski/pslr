@@ -58,6 +58,7 @@ locales:
   - az_AZ.UTF-8
   - ru_RU.CP1251
   - ja_JP.SHIFT_JIS
+  - en_US.ISO8859-1
 
 # The positive locale assertion (PSLR-mgqnsbjz): every locale folds I to the
 # dotless i, and every leg named in case-folding-locales.txt ran and passed

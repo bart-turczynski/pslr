@@ -213,6 +213,17 @@ test_that("no stray byte turns a host into another one (#27)", {
   check()
 })
 
+test_that("a host in a Latin-1 session is read as R reads it (#27)", {
+  # As Windows-1252: \x9a is an s with a caron, not a control character.
+  local_first_ctype(c("en_US.ISO8859-1", "English_United States.1252"))
+  host <- "\x9akoda.\xe9.com"
+  expect_identical(psl_declare_utf8(host), "\u0161koda.\u00e9.com")
+  expect_identical(psl_readable_text(host), "\u0161koda.\u00e9.com")
+  expect_identical(registrable_domain("\x9akoda.com"), "xn--koda-f6a.com")
+  # A byte that has no character there names no host.
+  expect_identical(registrable_domain("b\x81.com"), NA_character_)
+})
+
 test_that("a host in the session's own Russian charset is still read", {
   # That charset has no Latin letters with accents, but it is not ASCII either.
   local_first_ctype(
