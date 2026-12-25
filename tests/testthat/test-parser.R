@@ -457,7 +457,9 @@ test_that("a path with a stray byte names no other file (#27)", {
   path <- paste0(dir, "/list\xb1.dat")
   check <- function() {
     expect_false(psl_file_exists(path))
-    expect_error(psl_use("path", path = path), "source file not found")
+    # The message holds the byte, so a character match would fail on it.
+    message <- tryCatch(psl_use("path", path = path), error = conditionMessage)
+    expect_match(message, "source file not found", useBytes = TRUE)
   }
   expect_true(psl_file_exists(file.path(dir, "list1.dat")))
   withr::with_locale(c(LC_CTYPE = "C"), check())
