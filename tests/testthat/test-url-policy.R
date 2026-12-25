@@ -214,6 +214,33 @@ test_that("a stray byte never brings a credential into the error", {
   }
 })
 
+test_that("a stray byte is a policy error in a C session too", {
+  withr::local_locale(c(LC_CTYPE = "C"))
+  for (url in c("https://e.com/\xff", "https://user:secret\xff@e.com/")) {
+    expect_error(
+      psl_normalize_source_url(url),
+      "the URL is not valid UTF-8",
+      class = "pslr_refresh_url_policy_error",
+      fixed = TRUE
+    )
+  }
+  # Unmarked UTF-8 is still UTF-8 there.
+  utf8 <- "https://e.com/\xc3\xbc"
+  expect_identical(charToRaw(psl_normalize_source_url(utf8)), charToRaw(utf8))
+})
+
+test_that("Latin-1 bytes that have no character are not text", {
+  local_utf8_ctype()
+  for (byte in 0x80:0xff) {
+    url <- rawToChar(c(charToRaw("https://e.com/"), as.raw(byte)))
+    Encoding(url) <- "latin1"
+    expect_identical(
+      is.na(psl_url_text(url)),
+      byte %in% c(0x81, 0x8d, 0x8f, 0x90, 0x9d)
+    )
+  }
+})
+
 test_that("a valid URL is accepted in whatever encoding it is marked with", {
   local_utf8_ctype()
   utf8 <- "https://e.com/\u00fc"

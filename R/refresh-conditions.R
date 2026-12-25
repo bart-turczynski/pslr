@@ -29,9 +29,14 @@
 # stored on a condition. Full URL policy lives in the URL layer; this is the
 # last-line guarantee that a credential a caller supplied never reaches a
 # printed error. Over-long values are truncated so a pathological URL cannot
-# turn an error into a wall of text.
+# turn an error into a wall of text. A URL that is not valid text is `NA`: the
+# match below fails on one, with a message that can quote it.
 psl_redact_url <- function(url) {
   if (!is.character(url) || length(url) != 1L || is.na(url)) {
+    return(NA_character_)
+  }
+  url <- psl_url_text(url)
+  if (is.na(url)) {
     return(NA_character_)
   }
   redacted <- sub(

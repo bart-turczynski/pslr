@@ -246,6 +246,18 @@ test_that("URL redaction leaves an ordinary URL alone and caps length", {
   expect_lte(nchar(psl_redact_url(long)), 2048L)
 })
 
+test_that("a URL that is not valid UTF-8 is left out of a condition", {
+  local_utf8_ctype()
+  for (mark in c("unknown", "UTF-8", "bytes")) {
+    url <- "https://user:secret\xff@example.org/"
+    Encoding(url) <- mark
+    expect_no_warning(
+      cnd <- psl_refresh_http_status_error(500L, effective_url = url)
+    )
+    expect_identical(cnd$effective_url, NA_character_)
+  }
+})
+
 test_that("an HTTP status error states the status and preserves Retry-After", {
   cnd <- psl_refresh_http_status_error(
     503L,
