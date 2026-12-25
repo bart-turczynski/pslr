@@ -599,7 +599,9 @@ The parser must:
 - read rule content only up to the first whitespace, per the format spec;
 - recognize official ICANN and PRIVATE boundaries;
 - permit `*` only as a complete leftmost label;
-- permit `!` only as the first character of an exception rule;
+- permit `!` only as the first character of an exception rule, and require at
+  least two labels after it, because the public suffix it names is the rule
+  without its first label;
 - reject empty labels and malformed marker nesting;
 - retain original rule text and source order for inspection;
 - parse `*` and `!` as structural markers and never pass them to hostname

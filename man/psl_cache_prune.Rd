@@ -10,7 +10,8 @@ psl_cache_prune(keep = 1L)
 \item{keep}{Number of unreferenced snapshots to retain \emph{in addition to}
 every referenced one, as a single non-negative whole number. The default
 \code{1} keeps one snapshot of history beyond what is still referenced; \code{0}
-keeps only referenced snapshots.}
+keeps only referenced snapshots; \code{Inf} keeps every snapshot, so that the
+call removes only the files pslr 1.1.1 or earlier left.}
 }
 \value{
 Invisibly, a \link{data.frame} with one row per removed snapshot and the

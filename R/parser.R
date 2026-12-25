@@ -224,6 +224,11 @@ psl_build_rule_record <- function(token, section, number) {
   )
   depth <- length(strsplit(normalized, ".", fixed = TRUE)[[1]]) +
     (parsed$kind == "wildcard")
+  # The public suffix an exception names is the rule without its first label,
+  # and for a rule of one label that would be nothing.
+  if (parsed$kind == "exception" && depth < 2L) {
+    psl_parse_abort("an exception rule needs at least two labels", number)
+  }
 
   list(
     line = number,

@@ -213,9 +213,27 @@ test_that("the result has the documented columns and is returned invisibly", {
   expect_identical(removed$bytes_reclaimed, as.numeric(size))
 })
 
+test_that("keep = Inf and other huge counts keep every snapshot", {
+  for (keep in c(Inf, 3e9)) {
+    local_pslr_clean()
+    selected <- publish_prune_bytes()
+    stale <- publish_prune_bytes()
+    publish_prune_selection(selected)
+    old <- seed_old_cache(psl_cache_dir())
+
+    expect_no_warning(removed <- psl_cache_prune(keep = keep))
+    # What an older pslr left is not history, so `keep` says nothing about it.
+    expect_identical(removed$checksum, c(NA_character_, NA_character_))
+    expect_false(any(file.exists(old)))
+    expect_true(all(snapshot_pair_exists(selected)))
+    expect_true(all(snapshot_pair_exists(stale)))
+  }
+})
+
 test_that("keep must be a single non-negative whole number", {
   local_pslr_clean()
   expect_error(psl_cache_prune(keep = -1L), "non-negative whole number")
+  expect_error(psl_cache_prune(keep = -Inf), "non-negative whole number")
   expect_error(psl_cache_prune(keep = 1.5), "non-negative whole number")
   expect_error(psl_cache_prune(keep = NA_integer_), "non-negative whole number")
   expect_error(psl_cache_prune(keep = c(1L, 2L)), "non-negative whole number")

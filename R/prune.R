@@ -48,7 +48,8 @@
 # Arguments and result shape
 # ---------------------------------------------------------------------------
 
-# Validate the retention count: a single non-negative whole number.
+# Validate the retention count: a single non-negative whole number. `Inf` counts
+# as one, and the value is never made an integer, so any size of it works.
 psl_validate_keep <- function(keep) {
   # Gate on scalar-numeric-non-missing first (short-circuit), then check the
   # value constraints vectorized so the guard is not one long `||` chain.
@@ -394,7 +395,8 @@ psl_prune_locked <- function(keep) {
 #' @param keep Number of unreferenced snapshots to retain *in addition to*
 #'   every referenced one, as a single non-negative whole number. The default
 #'   `1` keeps one snapshot of history beyond what is still referenced; `0`
-#'   keeps only referenced snapshots.
+#'   keeps only referenced snapshots; `Inf` keeps every snapshot, so that the
+#'   call removes only the files pslr 1.1.1 or earlier left.
 #'
 #' @return Invisibly, a [data.frame] with one row per removed snapshot and the
 #'   columns `checksum` (character, the `"sha256:<hex>"` identity),
@@ -418,7 +420,6 @@ psl_prune_locked <- function(keep) {
 #' @export
 psl_cache_prune <- function(keep = 1L) {
   psl_validate_keep(keep)
-  keep <- as.integer(keep)
   if (!dir.exists(psl_cache_dir())) {
     return(invisible(psl_prune_result(list())))
   }

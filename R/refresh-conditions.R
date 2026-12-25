@@ -196,11 +196,15 @@ psl_as_refresh_busy <- function(cnd) {
 }
 
 # Evaluate `expr`, re-signaling any lock-busy condition as a refresh busy
-# error. Wrap the whole locked section of a refresh in this.
+# error, and a lock that cannot be created at all as a publication error. Wrap
+# the whole locked section of a refresh in this.
 psl_refresh_with_busy <- function(expr) {
   tryCatch(
     expr,
-    pslr_lock_busy = function(cnd) stop(psl_as_refresh_busy(cnd))
+    pslr_lock_busy = function(cnd) stop(psl_as_refresh_busy(cnd)),
+    pslr_lock_unavailable = function(cnd) {
+      stop(psl_refresh_publication_error(conditionMessage(cnd)))
+    }
   )
 }
 

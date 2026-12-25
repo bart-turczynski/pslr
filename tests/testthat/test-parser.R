@@ -232,6 +232,24 @@ test_that("invalid exception markers are rejected", {
   }
 })
 
+test_that("an exception rule needs a label left after its first", {
+  for (rule in c("!com", "!\u4e2d\u56fd")) {
+    expect_error(
+      parse_psl_lines(psl_doc(icann = c("com", rule))),
+      "line 3.*exception rule needs at least two labels",
+      class = "pslr_parse_error"
+    )
+  }
+  # A dot in another script separates labels too.
+  rules <- parse_psl_lines(psl_doc(icann = c("*.jp", "!city\u3002jp")))
+  expect_identical(rules$canonical_rule[[2L]], "!city.jp")
+
+  path <- write_test_list("!com")
+  before <- psl_version()
+  expect_error(psl_use("path", path = path), "line 4.*at least two labels")
+  expect_identical(psl_version(), before)
+})
+
 test_that("empty labels are rejected", {
   for (rule in c("a..b", ".foo", "foo.")) {
     expect_error(

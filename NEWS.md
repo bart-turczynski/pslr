@@ -5,6 +5,8 @@
 * `psl_use("cache")` and `psl_diff("cache")` stop when the record of the selected list is damaged, instead of using an older list; `psl_refresh()` repairs it (#11).
 * A cache that a newer pslr wrote in a newer format is never written to: `psl_refresh()` stops before any request with a `pslr_refresh_schema_error` that says to update pslr (#11).
 * `psl_refresh()` repairs a cached list whose metadata file is damaged, and a list that cannot be saved is a `pslr_refresh_publication_error`, recorded as the last attempt (#12).
+* **Breaking:** a list with a one-label exception rule, such as `!com`, no longer loads; an exception removes its first label, so it needs two (#13).
+* `psl_cache_prune(keep = Inf)` keeps every snapshot, and `psl_refresh()` fails at once, with the reason, when the cache folder cannot be written (#13).
 
 # pslr 1.2.2
 
