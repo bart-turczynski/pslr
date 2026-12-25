@@ -214,7 +214,7 @@ inherit it.
   and `OSSINDEX_TOKEN` are project variables, but every R job the template
   defines, and pslr's `x-*` jobs through `.fleet-r`'s `before_script`,
   drops them unless `OSSINDEX_AUDIT_REQUIRED` is `true`, which
-  `security-audit` alone sets (fleet-ci `3eb3ef7`, the pinned template).
+  `security-audit` alone sets (fleet-ci `26d8e66`, the pinned template).
   So `test-security.R`'s audit skips in `t2-check-release`,
   `t2-check-oldrel`, `t2-check-devel`, `t2-locale`, `t2-sanitizers`,
   `t3-manual` and `x-sanitizers-gcc`, and calls OSS Index
