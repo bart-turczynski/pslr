@@ -146,7 +146,7 @@ psl_check_source_url_parts <- function(parts, url) {
 # Byte by byte and without the rest of the URL policy, because the answer must
 # not depend on the session or on the pslr version that wrote the record.
 psl_is_source_url <- function(url) {
-  grepl("^https://[][A-Za-z0-9._:-]+/[^?#]*$", url, useBytes = TRUE)
+  grepl("^https://[][A-Za-z0-9._:-]+(/[^?#]*)?$", url, useBytes = TRUE)
 }
 
 # Accept one refresh source URL and return its normalized form: the source

@@ -342,6 +342,7 @@ test_that("no cache record may name an address with a login or a query", {
 
 test_that("a record's address is valid whatever the session and its mark", {
   urls <- c(
+    "https://e.test",
     "https://e.test/\xc3\xa9.dat",
     "https://e.test/\xe9.dat",
     "https://e.test/\xe2\x80\x83",
