@@ -104,7 +104,12 @@ psl_diff_check_rows <- function(bad, canonical_rule, arg, detail) {
     i <- which(bad)[[1L]]
     psl_diff_abort(
       arg,
-      sprintf("row %d has rule \"%s\", %s.", i, canonical_rule[[i]], detail)
+      sprintf(
+        "row %d has rule \"%s\", %s.",
+        i,
+        trunc_for_msg(canonical_rule[[i]]),
+        detail
+      )
     )
   }
   invisible(NULL)
@@ -115,9 +120,14 @@ psl_diff_check_rows <- function(bad, canonical_rule, arg, detail) {
 # refuses. The parser itself is not used, because it works rule by rule and
 # would add more than a second.
 psl_diff_table_keys <- function(canonical_rule, kind, arg) {
+  check <- \(bad, detail) psl_diff_check_rows(bad, canonical_rule, arg, detail)
+  # First, because the checks below cut and match the text, which stops on a
+  # stray byte.
+  encoding <- Encoding(canonical_rule)
+  valid <- validUTF8(psl_declare_utf8(canonical_rule)) & encoding != "bytes"
+  check(!valid & encoding != "latin1", "which is not valid UTF-8")
   psl_diff_check_markers(canonical_rule, kind, arg)
   key <- punycoder::host_normalize(psl_strip_marker(canonical_rule, kind))
-  check <- \(bad, detail) psl_diff_check_rows(bad, canonical_rule, arg, detail)
   check(is.na(key), "which could not be canonicalized")
   # The normalizer keeps a final dot, because in a host name it is legal.
   check(endsWith(key, "."), "which ends with a dot")

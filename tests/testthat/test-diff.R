@@ -364,6 +364,28 @@ test_that("psl_diff() rejects unsupported rule-table column values", {
   )
 })
 
+test_that("psl_diff() refuses a rule table with a stray byte", {
+  local_utf8_ctype()
+  stray <- c(
+    normal = "a\xff.com",
+    wildcard = "*.a\xff",
+    exception = "!a\xff.com"
+  )
+  for (kind in names(stray)) {
+    for (mark in c("unknown", "UTF-8", "bytes")) {
+      rule <- stray[[kind]]
+      Encoding(rule) <- mark
+      table <- transform(psl_rules()[1L, ], kind = kind)
+      table$canonical_rule <- rule
+      expect_no_warning(expect_error(
+        psl_diff(table, "bundled"),
+        "row 1 has rule \"<undecodable bytes>\", which is not valid UTF-8.",
+        fixed = TRUE
+      ))
+    }
+  }
+})
+
 test_that("psl_diff() rejects a rule kind its canonical text contradicts", {
   # `kind` decides which marker is stripped to recover the logical identity, so
   # a table where the two disagree would silently key rows on the wrong labels.
