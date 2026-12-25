@@ -78,6 +78,50 @@ test_that("the shipped index takes the no-rebuild path", {
   expect_false(snapshot$rebuilt)
 })
 
+test_that("the rebuild gives the table that parsing the source gives", {
+  path <- system.file("extdata", "public_suffix_list.dat", package = "pslr")
+  expect_identical(rebuild_bundled_rules(), read_psl_file(path))
+})
+
+test_that("the rebuild takes every name from the runtime normalizer", {
+  rules <- pslr_bundled$rules
+  picked <- c(
+    match("normal", rules$kind),
+    match("wildcard", rules$kind),
+    match("exception", rules$kind)
+  )
+  rules <- rules[picked, ]
+  rownames(rules) <- NULL
+  testthat::local_mocked_bindings(
+    host_normalize = function(x) paste0("new.", x),
+    .package = "punycoder"
+  )
+  rebuilt <- rebuild_bundled_rules(rules)
+  bare <- sub("^([*][.]|!)", "", rules$raw)
+  expect_identical(rebuilt$canonical_key, paste0("new.", bare))
+  expect_identical(
+    rebuilt$canonical_rule,
+    paste0(c("", "*.", "!"), "new.", bare)
+  )
+  expect_identical(rebuilt$labels, rules$labels + 1L)
+  same <- c("line", "raw", "section", "kind")
+  expect_identical(rebuilt[same], rules[same])
+})
+
+test_that("a rule the runtime normalizer refuses is named", {
+  testthat::local_mocked_bindings(
+    host_normalize = function(x) replace(x, 2L, NA_character_),
+    .package = "punycoder"
+  )
+  rule <- pslr_bundled$rules[2L, ]
+  expect_error(
+    rebuild_bundled_rules(),
+    sprintf("line %d: rule '%s' could not be", rule$line, rule$raw),
+    class = "pslr_parse_error",
+    fixed = TRUE
+  )
+})
+
 test_that("a mismatched Unicode version rebuilds from source", {
   local_pslr_clean()
   testthat::local_mocked_bindings(

@@ -682,7 +682,7 @@ decision; consistency does not justify changing either package's public API.
   generated index correspond to that source.
 - Before activating a generated index, compare its normalization profile and
   Unicode version with the runtime normalizer. If either differs, rebuild the
-  index in memory from the corresponding validated source before activation;
+  index in memory from the source text of its rules before activation;
   never combine an index canonicalized under one profile with hosts
   canonicalized under another.
 - `psl_version()` reports the runtime normalizer identifiers actually used by
@@ -698,7 +698,7 @@ only for the bundled list, so normalization-profile mismatch and compatibility
 rebuild logic applies only to that generated bundled index.
 
 An in-memory compatibility rebuild may add a one-time cold activation cost
-because every rule must be canonicalized under the runtime normalizer. That cost
+because every rule name must be canonicalized under the runtime normalizer. That cost
 is outside the steady-state query threshold in section 11.4 and must be reported
 separately by the benchmark script.
 

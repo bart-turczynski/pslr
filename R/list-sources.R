@@ -52,20 +52,28 @@ psl_load_source <- function(path, what = "list") {
 # The bundled list
 # ---------------------------------------------------------------------------
 
-# Re-parse the bundled `.dat` source under the runtime normalizer. Used when the
-# shipped generated index was canonicalized under a different normalization
-# profile or Unicode version than the runtime normalizer (PRD s8.3).
-rebuild_bundled_rules <- function() {
-  path <- system.file("extdata", "public_suffix_list.dat", package = "pslr")
-  if (!nzchar(path)) {
-    return(pslr_bundled$rules)
+# The bundled rules under the runtime normalizer. Used when the shipped index
+# was canonicalized under a different normalization profile or Unicode version
+# (PRD s8.3). The table holds the source text of every rule, and its grammar,
+# sections and markers don't depend on the normalizer, so only the names are
+# normalized again, all in one call. Parsing the `.dat` file gives the same
+# table in over a second, and every session would pay that.
+rebuild_bundled_rules <- function(rules = pslr_bundled$rules) {
+  key <- punycoder::host_normalize(psl_strip_marker(rules$raw, rules$kind))
+  if (anyNA(key)) {
+    bad <- which(is.na(key))[1L]
+    psl_abort_uncanonical(rules$raw[bad], rules$line[bad])
   }
-  apply_duplicate_policy(read_psl_file(path), mode = "lenient")
+  rules$canonical_rule <- psl_add_marker(key, rules$kind)
+  rules$canonical_key <- key
+  rules$labels <- lengths(strsplit(key, ".", fixed = TRUE)) +
+    (rules$kind == "wildcard")
+  apply_duplicate_policy(rules, mode = "lenient")
 }
 
 # Build the bundled snapshot descriptor. Compares the shipped index's
 # normalization profile and Unicode version against the runtime normalizer; on
-# any mismatch it rebuilds the index in memory from the bundled source so an
+# any mismatch it rebuilds the index in memory from the rules' source text so an
 # index canonicalized under one profile is never combined with hosts
 # canonicalized under another (PRD s8.3). The shipped source identity (checksum,
 # commit, size) is preserved; only the normalizer identifiers reflect runtime.

@@ -196,9 +196,9 @@ file. They read and build, and activate nothing, so `psl_diff()` and
 - `bundled_snapshot()` / `rebuild_bundled_rules()`
   (`R/list-sources.R:71`/`:55`) implement the
   compatibility rebuild: if the shipped index's `normalization_profile` /
-  `unicode_version` differ from the runtime `punycoder`, re-parse
-  `inst/extdata/*.dat` in memory (lenient) before activating, preserving the
-  shipped source identity.
+  `unicode_version` differ from the runtime `punycoder`, normalize the names of
+  the shipped rules again, from their source text, before activating, preserving
+  the shipped source identity.
 - `psl_cached_list()` (`R/list-sources.R:128`) builds every cached list, both for
   `psl_use("cache")` and for `psl_refresh(activate = TRUE)`, so its metadata
   does not depend on how it was activated.

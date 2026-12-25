@@ -31,6 +31,7 @@
 * `psl_diff()` and `psl_refresh()` read unmarked UTF-8 rules and addresses as UTF-8 in a C or Latin-1 session too, as hosts are (#27).
 * `psl_refresh()` refuses a redirect to an address that is not valid UTF-8 (#27).
 * A list file is read as UTF-8 whatever the `encoding` option says (#27).
+* A newer `punycoder` with other normalization rules adds about 0.1 s to a session instead of 2 s (#29).
 
 # pslr 1.2.2
 

@@ -224,16 +224,6 @@ test_that("resolving zero cores returns empty, typed match columns", {
   expect_type(res$ps_depth, "integer")
 })
 
-test_that("the bundled rules rebuild falls back when the source is missing", {
-  # When system.file() cannot resolve the shipped .dat (e.g. a stripped
-  # install), the rebuild path returns the pinned generated index unchanged.
-  testthat::local_mocked_bindings(
-    system.file = function(...) "",
-    .package = "base"
-  )
-  expect_identical(rebuild_bundled_rules(), pslr_bundled$rules)
-})
-
 # --- snapshot-metadata constructor (PSLR-bnrbjhur) ---------------------------
 
 test_that("new_psl_meta carries the documented schema, order, and defaults", {

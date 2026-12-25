@@ -224,14 +224,18 @@ psl_rule_token <- function(line) {
   regmatches(line, regexpr("^[^[:space:]]+", line))
 }
 
+psl_abort_uncanonical <- function(token, number) {
+  psl_parse_abort(
+    sprintf("rule '%s' could not be canonicalized", psl_redact_text(token)),
+    number
+  )
+}
+
 psl_build_rule_record <- function(token, section, number) {
   parsed <- psl_parse_rule_content(token, number)
   normalized <- punycoder::host_normalize(parsed$literal)
   if (is.na(normalized)) {
-    psl_parse_abort(
-      sprintf("rule '%s' could not be canonicalized", psl_redact_text(token)),
-      number
-    )
+    psl_abort_uncanonical(token, number)
   }
 
   depth <- length(strsplit(normalized, ".", fixed = TRUE)[[1]]) +

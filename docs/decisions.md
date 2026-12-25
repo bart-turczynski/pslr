@@ -225,14 +225,17 @@ omitted; the checksum carries its algorithm prefix. Ref: `R/metadata.R:69`.
 
 **Decision.** Before activating the shipped generated index, compare its
 normalization profile / Unicode version to the runtime `punycoder`. If either
-differs, re-parse `inst/extdata/*.dat` in memory (lenient) before activating.
+differs, normalize the names of the shipped rules again, from their source
+text, before activating.
 
 **Context.** An index canonicalized under one profile must never be matched
 against hosts canonicalized under another. The shipped index is a startup
 optimization for the bundled list only.
 
 **Consequences.** A profile mismatch adds a one-time cold-activation cost
-(reported separately by the benchmark), never a wrong answer. The rebuild does
+(reported separately by the benchmark), never a wrong answer. Until 1.3.0 the
+rebuild parsed `inst/extdata/*.dat` again; only the names depend on the
+normalizer, so that cost over a second a session for the same table. The rebuild does
 not alter the shipped source identity or checksum. Cache and custom-path
 snapshots are always indexed at activation under the runtime normalizer. Ref:
 `R/matcher.R:82`, `:96`.

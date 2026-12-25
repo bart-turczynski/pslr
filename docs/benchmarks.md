@@ -96,8 +96,8 @@ environment-blind `object.size()` path.
 
 ## Cold bundled-index compatibility rebuild
 
-Reported separately because it is a worst-case *activation* cost (re-parsing the
-bundled `.dat` under the runtime normalizer and rebuilding the matcher when the
+Reported separately because it is a worst-case *activation* cost (normalizing the
+rule names under the runtime normalizer and rebuilding the matcher when the
 shipped index's normalization profile or Unicode version differs from the
 runtime normalizer, PRD §8.3), not a per-query cost. It happens at most once per
 session and only on a profile/Unicode mismatch.
