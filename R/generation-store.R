@@ -221,6 +221,28 @@ psl_store_trust <- function(read) {
 # Writing
 # ---------------------------------------------------------------------------
 
+# Write one record to a new file and prove that it can be read back. On a full
+# disk the last bytes can fail to arrive when the file is closed, which R does
+# not report, and a cut-off record must never take a published name.
+psl_write_record <- function(record, path) {
+  con <- file(path, open = "wb")
+  tryCatch(saveRDS(record, con), finally = close(con))
+  complete <- tryCatch(
+    {
+      readRDS(path)
+      TRUE
+    },
+    error = \(e) FALSE
+  )
+  if (!complete) {
+    stop(
+      sprintf("Could not write a complete record to %s.", dirname(path)),
+      call. = FALSE
+    )
+  }
+  invisible(path)
+}
+
 # Append one generation to a stream.
 #
 # `build` receives the generation number the record will be published under, so
@@ -263,9 +285,7 @@ psl_store_append <- function(dir, build, validate = NULL) {
   }
   tmp <- tempfile(pattern = "tmp-", tmpdir = dir, fileext = ".part")
   on.exit(unlink(tmp), add = TRUE)
-  con <- file(tmp, open = "wb")
-  saveRDS(record, con)
-  close(con)
+  psl_write_record(record, tmp)
   if (!file.rename(tmp, target)) {
     stop(
       sprintf("Could not publish generation %d in %s.", generation, dir),

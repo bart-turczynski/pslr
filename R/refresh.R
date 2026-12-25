@@ -230,6 +230,26 @@ psl_commit_plan <- function(request_url, plan) {
   invisible(plan$checksum)
 }
 
+# Commit one plan, reporting any failure to save as the classed error
+# `psl_refresh()` promises. Both conditions that already say what happened pass
+# through. The conversion has to be out here, after the publish lock is
+# released: the attempt is recorded when the new error is signaled, and that
+# takes the same lock.
+psl_commit_plan_classed <- function(request_url, plan) {
+  tryCatch(
+    psl_commit_plan(request_url, plan),
+    error = function(cnd) {
+      if (inherits(cnd, c("pslr_refresh_error", "pslr_lock_busy"))) {
+        stop(cnd)
+      }
+      stop(psl_refresh_publication_error(sprintf(
+        "Refresh failed: the list could not be saved. %s",
+        conditionMessage(cnd)
+      )))
+    }
+  )
+}
+
 # Turn a committed plan into the single public success value.
 psl_refresh_result_of <- function(plan, activated) {
   new_psl_refresh_result(
@@ -261,7 +281,7 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
     force = force
   )
   engine <- if (activate) psl_refresh_engine(plan, state) else NULL
-  psl_commit_plan(request_url, plan)
+  psl_commit_plan_classed(request_url, plan)
   if (!is.null(engine)) {
     psl_activate_engine(engine)
   }
@@ -271,7 +291,7 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
 # Everything that happens while the source lock is held.
 psl_refresh_locked <- function(request_url, ..., now, force, activate) {
   psl_check_empty_dots(...)
-  psl_refuse_newer_streams(request_url)
+  psl_refuse_newer_cache(request_url)
   state <- psl_current_source_state(request_url)
   withCallingHandlers(
     psl_refresh_commit(
@@ -389,7 +409,7 @@ psl_refresh <- function(
   request_url <- psl_normalize_source_url(url)
   # Checked again under the source lock. Here it comes before the lock, which
   # is a folder in the cache, so that not even that changes.
-  psl_refuse_newer_streams(request_url)
+  psl_refuse_newer_cache(request_url)
   # One clock read per public call; every persisted timestamp derives from it.
   now <- psl_now()
   result <- psl_refresh_with_busy(psl_with_source_lock(
@@ -433,6 +453,9 @@ psl_selected_cache_snapshot <- function() {
   }
   integrity <- psl_snapshot_integrity(checksum, verify = TRUE)
   if (!identical(integrity, "ok")) {
+    if (psl_snapshot_is_newer(checksum)) {
+      stop(psl_newer_format_message(), call. = FALSE)
+    }
     psl_cache_corrupt(switch(
       integrity,
       missing = "source file is missing",

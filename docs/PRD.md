@@ -440,7 +440,10 @@ psl_cache_prune(keep = 1L)
   `skipped_recently` (0 requests, no body), `not_modified` (1 request, no body),
   `downloaded_unchanged` (1 request with body, checksum unchanged), or `updated`
   (1 request with body, new checksum), and signals a classed error rooted at
-  `pslr_refresh_error` for every operational failure;
+  `pslr_refresh_error` for every operational failure, a list that cannot be
+  saved included (`pslr_refresh_publication_error`);
+- replaces list bytes or a descriptor that are damaged, and never a descriptor
+  in a newer format (§9);
 - activates the selected snapshot only when `activate = TRUE`, and then after
   every successful outcome, including a skip and a `304`.
 

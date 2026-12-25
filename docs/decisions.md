@@ -581,13 +581,15 @@ removed. Ref: `R/refresh.R`, `R/prune.R`; PRD §7.4. Status: **accepted**
 
 **Decision.** A stored record whose `schema_version` is a whole number above the
 one this pslr supports was written by a newer pslr. pslr never replaces such a
-record and never appends to its stream. `psl_refresh()` looks at the selection
-and at the source it was asked for, and stops before it takes a lock or makes a
+record and never appends to its stream. `psl_refresh()` looks at the selection,
+at the source it was asked for and at the list that source named last, and stops before it takes a lock or makes a
 request, with a `pslr_refresh_schema_error` that says to update pslr. It looks
 again under the source lock and under the publish lock. `psl_use("cache")` and
 `psl_diff("cache")` give the same message when the newest selection is the newer
 one; `psl_status()` reports `unknown` with it; `psl_cache_prune()` deletes
-nothing. Any other unsupported version is damage, which a refresh repairs.
+nothing. A snapshot descriptor in a newer format is a stored record like the
+others and gets the same answers. Any other unsupported version is damage, which
+a refresh repairs.
 
 **Context.** Two versions of pslr can share one cache, for example from two R
 libraries. The store already told the two cases apart, but no caller looked: a
@@ -603,4 +605,4 @@ another cache folder; the bundled list and `psl_use("path")` keep working. pslr
 1.2.2 and earlier do not follow this rule. The reminder preference is
 configuration, not cache, and is outside it. Ref: `R/generation-store.R`,
 `R/publication.R`, `R/refresh.R`; PRD §9. Status: **accepted** (2026-12-25,
-#11).
+#11, #12).

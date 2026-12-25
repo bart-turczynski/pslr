@@ -238,7 +238,11 @@ psl_status_inspect_cache <- function() {
       "cache",
       checksum,
       state = "unknown",
-      message = psl_status_integrity_message(integrity)
+      message = if (psl_snapshot_is_newer(checksum)) {
+        psl_newer_format_message()
+      } else {
+        psl_status_integrity_message(integrity)
+      }
     ))
   }
   psl_status_cache_snapshot(checksum)

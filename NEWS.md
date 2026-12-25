@@ -4,6 +4,7 @@
 * `psl_status()` compares the bundled list with the official download by upstream commit and date, so an older or identical download is no longer `update_available`; downloaded lists show their `content_date` (#10).
 * `psl_use("cache")` and `psl_diff("cache")` stop when the record of the selected list is damaged, instead of using an older list; `psl_refresh()` repairs it (#11).
 * A cache that a newer pslr wrote in a newer format is never written to: `psl_refresh()` stops before any request with a `pslr_refresh_schema_error` that says to update pslr (#11).
+* `psl_refresh()` repairs a cached list whose metadata file is damaged, and a list that cannot be saved is a `pslr_refresh_publication_error`, recorded as the last attempt (#12).
 
 # pslr 1.2.2
 
