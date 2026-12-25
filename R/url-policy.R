@@ -26,8 +26,7 @@
 # before a validator is forwarded and before any response body is accepted.
 #
 # Every rejection is signaled as `pslr_refresh_url_policy_error` and every
-# message interpolates a URL only after `psl_redact_url()` has removed any
-# userinfo the caller supplied.
+# message shows a URL only as `psl_redact_url()` allows it.
 
 # ---------------------------------------------------------------------------
 # Limits
@@ -41,10 +40,12 @@ psl_max_redirects <- 5L
 
 # Raise a URL-policy error whose message names the offending URL. `template`
 # takes exactly one `%s`, and the URL reaches it only through the redactor, so
-# no diagnostic can print a credential a caller embedded.
+# no diagnostic can print a credential a caller embedded. A URL the redactor
+# will not show is "the URL".
 psl_url_policy_stop <- function(template, url) {
+  shown <- psl_redact_url(url)
   stop(psl_refresh_url_policy_error(
-    sprintf(template, psl_redact_url(url)),
+    sprintf(template, if (is.na(shown)) "the URL" else shown),
     request_url = url
   ))
 }
@@ -140,16 +141,12 @@ psl_check_source_url_parts <- function(parts, url) {
   invisible(NULL)
 }
 
-# Is this URL text the regex functions can match? Not when it is invalid UTF-8
-# once translated from the encoding it is marked with, and not when a match
-# fails on it, which some undefined Latin-1 bytes cause although they translate.
-psl_url_is_text <- function(url) {
-  matches <- tryCatch(
-    is.list(regexec(".", url)),
-    error = \(e) FALSE,
-    warning = \(w) FALSE
-  )
-  matches && validUTF8(enc2utf8(url))
+# May a cache record name `url` as a source? pslr saves only URLs without a
+# login, a query or a fragment, so a record that names another one is damaged.
+# Byte by byte and without the rest of the URL policy, because the answer must
+# not depend on the session or on the pslr version that wrote the record.
+psl_is_source_url <- function(url) {
+  grepl("^https://[][A-Za-z0-9._:-]+(/[^?#]*)?$", url, useBytes = TRUE)
 }
 
 # Accept one refresh source URL and return its normalized form: the source
@@ -160,19 +157,17 @@ psl_normalize_source_url <- function(url) {
       "A refresh URL must be a single non-empty string."
     ))
   }
-  if (identical(Encoding(url), "bytes")) {
-    Encoding(url) <- "UTF-8"
-  }
   # Before the first match, which would fail on it. The error leaves the URL
   # out: a stray byte can hide a credential from the redactor.
-  if (!psl_url_is_text(url)) {
+  url <- psl_readable_text(url)
+  if (is.na(url)) {
     stop(psl_refresh_url_policy_error(
       "Refresh refused: the URL is not valid UTF-8."
     ))
   }
   if (grepl("[[:cntrl:][:space:]]", url)) {
     psl_url_policy_stop(
-      "Refresh refused: the URL %s contains whitespace or control characters.",
+      "Refresh refused: %s contains whitespace or control characters.",
       url
     )
   }
@@ -242,17 +237,22 @@ psl_redirect_target <- function(current_url, location) {
   } else if (startsWith(location, "/")) {
     paste0(psl_url_origin(current_url), location)
   } else {
-    psl_url_policy_stop(
-      "Refresh refused: the redirect target %s is not an absolute URL.",
-      location
-    )
+    # Text without a scheme is never shown: it can start with a login.
+    stop(psl_refresh_url_policy_error(
+      "Refresh refused: the redirect target is not an absolute URL.",
+      request_url = current_url
+    ))
   }
   target <- psl_normalize_source_url(target)
   if (!psl_same_origin(target, current_url)) {
-    psl_url_policy_stop(
-      "Refresh refused: the redirect target %s is not same-origin.",
-      target
-    )
+    shown <- psl_redact_url(target)
+    stop(psl_refresh_url_policy_error(
+      sprintf(
+        "Refresh refused: the redirect target%s is not same-origin.",
+        if (is.na(shown)) "" else paste0(" ", shown)
+      ),
+      request_url = target
+    ))
   }
   target
 }

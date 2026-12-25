@@ -672,3 +672,37 @@ test_that("printing returns the row invisibly and shows the source", {
   expect_match(printed, "checked:", fixed = TRUE)
   expect_type(format(status), "character")
 })
+
+test_that("a cache record that names an address with a login is damaged", {
+  local_pslr_clean()
+  # Written by hand: pslr itself refuses such an address, so it saves none.
+  plant <- function(dir, field) {
+    path <- file.path(dir, psl_generation_name(1L))
+    record <- readRDS(path)
+    record[[field]] <- "https://user:secret@e.test/"
+    saveRDS(record, path)
+  }
+  seen <- function(expr) {
+    warned <- capture_warnings(
+      out <- tryCatch(
+        capture.output(print(expr), print(as.list(expr))),
+        error = condition_text
+      )
+    )
+    paste(c(out, warned), collapse = "\n")
+  }
+  checksum <- seed_confirmed_cache()
+  plant(psl_selection_stream_dir(), "request_url")
+  path <- psl_snapshot_descriptor_path(checksum)
+  descriptor <- readRDS(path)
+  descriptor$origin_url <- "https://user:secret@e.test/"
+  saveRDS(descriptor, path)
+
+  expect_identical(psl_status("cache", now = status_now)$state, "unknown")
+  expect_no_match(seen(psl_status("cache", now = status_now)), "secret")
+  expect_no_match(seen(psl_status("bundled", now = status_now)), "secret")
+  expect_no_match(seen(psl_snapshots(verify = TRUE)), "secret")
+  expect_no_match(seen(psl_use("cache")), "secret")
+  expect_no_match(seen(psl_diff("bundled", "cache")), "secret")
+  expect_no_match(seen(psl_cache_prune()), "secret")
+})

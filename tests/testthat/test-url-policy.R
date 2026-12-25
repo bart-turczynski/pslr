@@ -214,6 +214,33 @@ test_that("a stray byte never brings a credential into the error", {
   }
 })
 
+test_that("a stray byte is a policy error in a C session too", {
+  withr::local_locale(c(LC_CTYPE = "C"))
+  for (url in c("https://e.com/\xff", "https://user:secret\xff@e.com/")) {
+    expect_error(
+      psl_normalize_source_url(url),
+      "the URL is not valid UTF-8",
+      class = "pslr_refresh_url_policy_error",
+      fixed = TRUE
+    )
+  }
+  # Unmarked UTF-8 is still UTF-8 there.
+  utf8 <- "https://e.com/\xc3\xbc"
+  expect_identical(charToRaw(psl_normalize_source_url(utf8)), charToRaw(utf8))
+})
+
+test_that("Latin-1 bytes that have no character are not text", {
+  local_utf8_ctype()
+  for (byte in 0x80:0xff) {
+    url <- rawToChar(c(charToRaw("https://e.com/"), as.raw(byte)))
+    Encoding(url) <- "latin1"
+    expect_identical(
+      is.na(psl_readable_text(url)),
+      byte %in% c(0x81, 0x8d, 0x8f, 0x90, 0x9d)
+    )
+  }
+})
+
 test_that("a valid URL is accepted in whatever encoding it is marked with", {
   local_utf8_ctype()
   utf8 <- "https://e.com/\u00fc"
@@ -223,6 +250,41 @@ test_that("a valid URL is accepted in whatever encoding it is marked with", {
   Encoding(bytes) <- "bytes"
   for (url in list(utf8, latin1, bytes)) {
     expect_identical(psl_normalize_source_url(url), utf8)
+  }
+})
+
+test_that("a refused address never brings its login into the error", {
+  # Accepted, because the URL grammar sees no login in them: the first has the
+  # host "user" and the port 1, the second has the other address as its path.
+  accepted <- c(
+    "https://user:1/secret@e.test/",
+    "https://e.test/https://user:secret@f.test/"
+  )
+  for (url in c(
+    setdiff(secret_urls, accepted),
+    "https://user:secret@e.test/"
+  )) {
+    cnd <- expect_error(
+      psl_normalize_source_url(url),
+      class = "pslr_refresh_url_policy_error"
+    )
+    expect_no_match(condition_text(cnd), "secret")
+    expect_no_match(condition_text(cnd), "user")
+  }
+  for (url in accepted) {
+    cnd <- psl_refresh_transport_error("Failed.", "dns", request_url = url)
+    expect_identical(cnd$request_url, NA_character_)
+  }
+})
+
+test_that("a refused redirect target never brings its login into the error", {
+  current <- "https://lists.test/list.dat"
+  for (url in c(secret_urls, "secret", "https://user:secret@f.test/")) {
+    cnd <- expect_error(
+      psl_redirect_target(current, url),
+      class = "pslr_refresh_url_policy_error"
+    )
+    expect_no_match(condition_text(cnd), "secret")
   }
 })
 

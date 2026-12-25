@@ -246,6 +246,56 @@ test_that("URL redaction leaves an ordinary URL alone and caps length", {
   expect_lte(nchar(psl_redact_url(long)), 2048L)
 })
 
+test_that("only a URL that cannot hold a login is shown", {
+  shown <- c(
+    "https://example.org/a?token=x#y" = "https://example.org/a",
+    "ftp://example.org:21/a" = "ftp://example.org:21/a",
+    "https://user:secret@example.org/a" = "https://<redacted>@example.org/a",
+    "https://a@user:secret@[::1]:8/" = "https://<redacted>@[::1]:8/"
+  )
+  for (url in names(shown)) {
+    expect_identical(psl_redact_url(url), shown[[url]])
+  }
+  for (url in secret_urls) {
+    expect_identical(psl_redact_url(url), NA_character_)
+  }
+})
+
+test_that("a host, a rule or a path that is an address hides its login", {
+  mistakes <- c(
+    "a b.example",
+    "https://example.org/list",
+    "example.org:8080",
+    "localhost:8080",
+    "[2001:db8::1]"
+  )
+  for (text in mistakes) {
+    expect_identical(psl_redact_text(text), text)
+  }
+  hidden <- "<not shown, may hold a login>"
+  for (url in setdiff(secret_urls, "https://user:secret")) {
+    expect_identical(psl_redact_text(url), hidden)
+    expect_identical(psl_redact_path(url), hidden)
+  }
+  for (path in c("/srv/me@work/l.dat", "C:/me@work/l.dat", "C:\\me@work\\l")) {
+    expect_identical(psl_redact_path(path), path)
+  }
+  expect_identical(psl_redact_path("user:secret@example.org"), hidden)
+  expect_identical(psl_redact_path("token@example.org/l"), hidden)
+})
+
+test_that("a URL that is not valid UTF-8 is left out of a condition", {
+  local_utf8_ctype()
+  for (mark in c("unknown", "UTF-8", "bytes")) {
+    url <- "https://user:secret\xff@example.org/"
+    Encoding(url) <- mark
+    expect_no_warning(
+      cnd <- psl_refresh_http_status_error(500L, effective_url = url)
+    )
+    expect_identical(cnd$effective_url, NA_character_)
+  }
+})
+
 test_that("an HTTP status error states the status and preserves Retry-After", {
   cnd <- psl_refresh_http_status_error(
     503L,

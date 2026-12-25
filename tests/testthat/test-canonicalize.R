@@ -168,6 +168,27 @@ test_that("undecodable bytes are invalid input, not an error", {
   )
 })
 
+test_that("a byte that cannot be translated stays as it is", {
+  # enc2utf8() writes it as "<fc>" on R 4.1, and in a C session on every R.
+  undecodable <- rawToChar(as.raw(c(0x62, 0xfc, 0x2e, 0x64, 0x65)))
+  check <- function() {
+    expect_identical(psl_declare_utf8(undecodable), undecodable)
+    expect_error(
+      psl_canonicalize(undecodable, invalid = "error"),
+      "Invalid host at position 1: <undecodable bytes>",
+      fixed = TRUE
+    )
+    expect_error(
+      parse_psl_lines(c("// a", undecodable)),
+      "line 2: source is not valid UTF-8",
+      class = "pslr_parse_error"
+    )
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})
+
 test_that("trunc_for_msg renders undecodable bytes as a fixed stand-in", {
   # nchar()/substr() abort on such a string, and the raw bytes would render
   # differently per locale.

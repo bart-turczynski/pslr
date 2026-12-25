@@ -19,6 +19,11 @@ trunc_for_msg <- function(s) {
   if (!validUTF8(s)) {
     return("<undecodable bytes>")
   }
+  if (identical(Encoding(s), "bytes")) {
+    Encoding(s) <- "UTF-8"
+  }
+  # An address passed as a host may hold a login.
+  s <- psl_redact_text(s)
   if (nchar(s) > 60L) paste0(substr(s, 1L, 60L), "...") else s
 }
 
@@ -80,7 +85,12 @@ psl_declare_utf8 <- function(x) {
 
   from_native <- candidate & !as_utf8
   if (any(from_native)) {
-    x[from_native] <- enc2utf8(x[from_native])
+    # Not enc2utf8(): R 4.1 writes a byte it cannot translate as "<ff>", and
+    # every R does in a C session, which makes invalid text look valid.
+    translated <- iconv(x[from_native], from = "", to = "UTF-8")
+    failed <- is.na(translated)
+    translated[failed] <- x[from_native][failed]
+    x[from_native] <- translated
   }
   x
 }

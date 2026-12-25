@@ -111,3 +111,46 @@ test_that("switching lists clears the match-result cache", {
   psl_use("path", path = bundled_dat_path())
   expect_identical(active_cache()$n, 0L)
 })
+
+test_that("an address given as a file or a host keeps its login private", {
+  local_pslr_clean()
+  table <- data.frame(
+    rule = "a",
+    canonical_rule = "a.com",
+    kind = "normal",
+    section = "icann",
+    labels = 1L
+  )
+  engine <- psl_engine()
+  as_list <- withr::local_tempfile()
+  undefined <- "https://user:secret\x81@e.test/"
+  Encoding(undefined) <- "latin1"
+  check <- function(url) {
+    con <- file(as_list, "wb")
+    writeBin(charToRaw(paste0("// ===BEGIN ICANN DOMAINS===\n", url)), con)
+    close(con)
+    calls <- list(
+      \() psl_use("path", path = url),
+      \() psl_use("path", path = as_list),
+      \() psl_use(url),
+      \() psl_engine("path", path = url),
+      \() psl_diff(engine, url),
+      \() psl_diff(engine, transform(table, canonical_rule = url)),
+      \() psl_diff(engine, transform(table, kind = url)),
+      \() registrable_domain(url, invalid = "error")
+    )
+    for (call in calls) {
+      warned <- capture_warnings(cnd <- expect_error(call()))
+      expect_no_match(c(condition_text(cnd), warned), "secret", all = TRUE)
+    }
+  }
+  check_all <- function() {
+    for (url in c(secret_urls, "https://us\u00e9r:secret@e.test/", undefined)) {
+      check(url)
+    }
+  }
+  # R warns about, and quotes, a path that a C session cannot translate.
+  withr::with_locale(c(LC_CTYPE = "C"), check_all())
+  local_utf8_ctype()
+  check_all()
+})
