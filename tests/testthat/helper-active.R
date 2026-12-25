@@ -127,12 +127,14 @@ folder_state <- function(dir) {
     method = "radix"
   )
   info <- file.info(file.path(dir, paths), extra_cols = FALSE)
+  md5 <- rep(NA_character_, length(paths))
+  md5[!info$isdir] <- tools::md5sum(file.path(dir, paths[!info$isdir]))
   data.frame(
     path = paths,
     isdir = info$isdir,
     size = ifelse(info$isdir, NA, info$size),
     mtime = as.numeric(info$mtime),
-    md5 = unname(tools::md5sum(file.path(dir, paths))),
+    md5 = md5,
     stringsAsFactors = FALSE
   )
 }

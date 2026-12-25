@@ -91,10 +91,11 @@ psl_load_source <- function(path, what = "list") {
   rules
 }
 
-# Refuse a cache that cannot be trusted, naming the specific fault.
-psl_cache_corrupt <- function(detail) {
+# Refuse a cache that cannot be trusted, naming the specific fault and the call
+# that repairs it.
+psl_cache_corrupt <- function(detail, repair = "psl_refresh(force = TRUE)") {
   stop(
-    sprintf("PSL cache is corrupt: %s. Run psl_refresh(force = TRUE).", detail),
+    sprintf("PSL cache is corrupt: %s. Run %s.", detail, repair),
     call. = FALSE
   )
 }
@@ -147,8 +148,12 @@ psl_refresh_destfile <- function() {
 # `last_result` category advance, and every freshness field is carried forward
 # byte for byte. Best effort by construction -- if the publish lock is busy or
 # the append itself fails, the original refresh error is still what the caller
-# sees, because a diagnostic write must never mask the fault it describes.
+# sees, because a diagnostic write must never mask the fault it describes. A
+# cache a newer pslr wrote is not written to at all, diagnostics included.
 psl_record_failed_attempt <- function(request_url, state, cnd, now) {
+  if (inherits(cnd, "pslr_refresh_schema_error")) {
+    return(invisible(NULL))
+  }
   tryCatch(
     psl_with_publish_lock(
       do.call(
@@ -266,6 +271,7 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
 # Everything that happens while the source lock is held.
 psl_refresh_locked <- function(request_url, ..., now, force, activate) {
   psl_check_empty_dots(...)
+  psl_refuse_newer_streams(request_url)
   state <- psl_current_source_state(request_url)
   withCallingHandlers(
     psl_refresh_commit(
@@ -355,6 +361,10 @@ psl_check_refresh_dots <- function(...) {
 #' and signals a busy error. A failed refresh records only a coarse attempt and
 #' leaves the cache, the selected snapshot, and the active matcher untouched.
 #'
+#' If a newer version of pslr has written this cache in a format this version
+#' cannot read, no request is made, nothing in the cache changes, and the error
+#' (class `pslr_refresh_schema_error`) says to update pslr.
+#'
 #' @return Invisibly, a `psl_refresh_result` with stable fields `outcome`,
 #'   `request_url`, `effective_url`, `http_status`, `checked_at`,
 #'   `previous_checksum`, `checksum`, `activated`, `validator`,
@@ -377,6 +387,9 @@ psl_refresh <- function(
   psl_check_flag(activate, "activate")
   psl_check_flag(force, "force")
   request_url <- psl_normalize_source_url(url)
+  # Checked again under the source lock. Here it comes before the lock, which
+  # is a folder in the cache, so that not even that changes.
+  psl_refuse_newer_streams(request_url)
   # One clock read per public call; every persisted timestamp derives from it.
   now <- psl_now()
   result <- psl_refresh_with_busy(psl_with_source_lock(
@@ -391,13 +404,30 @@ psl_refresh <- function(
   invisible(result)
 }
 
-# Build the snapshot named by the highest valid cache-selection generation.
-# Returns NULL when no selection exists; a selection that exists but does not
-# resolve is corruption and is reported with remediation rather than skipped.
-# Pure: reads local state and builds the snapshot without touching session
-# state, so `psl_diff()` can resolve `"cache"` without activating it.
+# The checksum the current cache selection names, or NULL when there is no
+# selection. A selection record that cannot be read is an error: an older one
+# behind it would silently bring back an older list.
+psl_selected_cache_checksum <- function() {
+  selection <- psl_cache_selection()
+  if (identical(selection$status, "newer")) {
+    stop(psl_newer_format_message(), call. = FALSE)
+  }
+  if (identical(selection$status, "damaged")) {
+    psl_cache_corrupt(
+      "the record of the selected list is damaged",
+      repair = "psl_refresh()"
+    )
+  }
+  if (is.na(selection$checksum)) NULL else selection$checksum
+}
+
+# Build the snapshot the current cache selection names. Returns NULL when no
+# selection exists; a selection that exists but does not resolve is corruption
+# and is reported with remediation rather than skipped. Pure: reads local state
+# and builds the snapshot without touching session state, so `psl_diff()` can
+# resolve `"cache"` without activating it.
 psl_selected_cache_snapshot <- function() {
-  checksum <- psl_read_selection()$record$checksum
+  checksum <- psl_selected_cache_checksum()
   if (is.null(checksum)) {
     return(NULL)
   }

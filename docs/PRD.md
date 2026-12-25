@@ -711,7 +711,11 @@ layout is not by itself acceptance evidence.
   usable.
 - A corrupt cache is never selected automatically; `psl_use("cache")` reports
   the validation failure, and `psl_status()` reports `unknown` with remediation
-  instead of raising.
+  instead of raising. A damaged record never makes an older record current.
+- A record with a higher schema version than this pslr supports was written by a
+  newer pslr. It is not damage: pslr never replaces it and never appends to its
+  stream. `psl_refresh()` stops before any request with a
+  `pslr_refresh_schema_error`, and every message about it says to update pslr.
 - A failed refresh never advances `checked_at`, `retrieved_at`, the source
   checksum, or the selected cache generation.
 - Every published selection and source-state generation points only to a

@@ -1,0 +1,234 @@
+# Which cached list is selected, and what happens when the record that says so
+# cannot be trusted: a damaged record never brings back an older list, and a
+# cache in a newer format is never written to.
+
+trust_url <- "https://example.test/list.dat"
+
+# Refresh `trust_url` once per list, so the cache holds that history and the
+# last list is selected. Returns the checksums, oldest first.
+seed_trust_cache <- function(n = 2L, env = parent.frame()) {
+  local_pslr_clean(env)
+  vapply(
+    seq_len(n),
+    function(i) {
+      list <- write_test_list(sprintf("trust%d.example", i))
+      local_fake_transport(list(list(path = list)))
+      psl_refresh(trust_url, force = TRUE)$checksum
+    },
+    character(1L)
+  )
+}
+
+trust_streams <- function() {
+  c(
+    selection = psl_selection_stream_dir(),
+    source = psl_source_stream_dir(trust_url)
+  )
+}
+
+# Damage the given generations of a stream: `bytes` is not an RDS file, `value`
+# is one that holds no record, and `version` is a record no pslr ever wrote.
+damage_generations <- function(dir, generations, how = "bytes") {
+  for (generation in generations) {
+    path <- file.path(dir, psl_generation_name(generation))
+    record <- readRDS(path)
+    switch(
+      how,
+      bytes = writeLines("not an rds file", path),
+      value = saveRDS("no record", path),
+      version = {
+        record$schema_version <- 0L
+        saveRDS(record, path)
+      }
+    )
+  }
+}
+
+# Add the generation a later pslr with a newer format would write.
+add_newer_generation <- function(dir, version = 2L) {
+  generation <- max(0L, psl_generation_numbers(dir)) + 1L
+  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  saveRDS(
+    list(schema_version = version, generation = generation, new = "field"),
+    file.path(dir, psl_generation_name(generation))
+  )
+}
+
+# A transport no test may reach.
+local_no_request <- function(env = parent.frame()) {
+  withr::local_options(
+    pslr.transport = function(...) stop("a request was made"),
+    .local_envir = env
+  )
+}
+
+# The two sources that need no cache still work, and the error left the active
+# list alone.
+expect_other_sources_work <- function() {
+  before <- psl_version()
+  expect_error(psl_use("cache"))
+  expect_identical(psl_version(), before)
+  custom <- write_test_list("custom.example")
+  expect_identical(psl_use("path", path = custom)$source, "path")
+  expect_identical(public_suffix("a.custom.example"), "custom.example")
+  expect_identical(psl_use("bundled")$source, "bundled")
+  expect_identical(public_suffix("a.co.uk"), "co.uk")
+}
+
+test_that("a damaged newest selection never brings back an older list", {
+  for (how in c("bytes", "value", "version")) {
+    lists <- seed_trust_cache()
+    damage_generations(psl_selection_stream_dir(), 2L, how)
+
+    expect_error(psl_use("cache"), "Run psl_refresh().", fixed = TRUE)
+    expect_error(
+      psl_diff("bundled", "cache"),
+      "the record of the selected list is damaged"
+    )
+    expect_other_sources_work()
+    status <- psl_status("cache")
+    expect_identical(status$state, "unknown")
+    expect_match(status$message, "could not read the cache selection record")
+    expect_false(any(psl_snapshots()$selected_cache))
+    expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+
+    # A plain refresh, here one that makes no request, repairs the record.
+    local_no_request()
+    expect_identical(psl_refresh(trust_url)$outcome, "skipped_recently")
+    expect_identical(psl_use("cache")$checksum, lists[[2L]])
+    expect_identical(nrow(psl_diff("cache", "cache")), 0L)
+  }
+})
+
+test_that("a selection stream with no readable record is repaired as well", {
+  lists <- seed_trust_cache()
+  damage_generations(psl_selection_stream_dir(), 1:2)
+
+  expect_error(psl_use("cache"), "Run psl_refresh().", fixed = TRUE)
+  expect_error(psl_diff("cache", "bundled"), "PSL cache is corrupt")
+  expect_other_sources_work()
+  expect_identical(psl_status("cache")$state, "unknown")
+
+  local_no_request()
+  psl_refresh(trust_url)
+  expect_identical(psl_use("cache")$checksum, lists[[2L]])
+  expect_identical(nrow(psl_diff("cache", "cache")), 0L)
+})
+
+test_that("a cache in a newer format is named and never written to", {
+  for (stream in c("selection", "source")) {
+    for (version in list(2L, 3)) {
+      seed_trust_cache()
+      add_newer_generation(trust_streams()[[stream]], version)
+      # The one folder a refresh creates before its first request.
+      unlink(file.path(psl_cache_dir(), "locks"), recursive = TRUE)
+      before <- folder_state(psl_cache_dir())
+      snapshots <- folder_state(psl_snapshot_dir())
+      local_no_request()
+
+      for (force in c(FALSE, TRUE)) {
+        cnd <- expect_error(
+          psl_refresh(trust_url, force = force, activate = TRUE),
+          class = "pslr_refresh_schema_error"
+        )
+        expect_match(conditionMessage(cnd), "A newer pslr wrote the cache")
+        expect_match(conditionMessage(cnd), "Update pslr")
+      }
+      expect_identical(folder_state(psl_cache_dir()), before)
+      expect_identical(psl_version()$source, "bundled")
+
+      status <- psl_status("cache")
+      expect_identical(status$state, "unknown")
+      expect_match(status$message, "Update pslr")
+      expect_identical(folder_state(psl_cache_dir()), before)
+      expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+      expect_identical(folder_state(psl_snapshot_dir()), snapshots)
+    }
+  }
+})
+
+test_that("only a newer selection record keeps the cached list from loading", {
+  lists <- seed_trust_cache()
+  add_newer_generation(psl_source_stream_dir(trust_url))
+  expect_identical(psl_use("cache")$checksum, lists[[2L]])
+  activate_bundled()
+
+  add_newer_generation(psl_selection_stream_dir())
+  expect_error(psl_use("cache"), "Update pslr")
+  expect_error(psl_diff("bundled", "cache"), "Update pslr")
+  expect_false(any(psl_snapshots()$selected_cache))
+  expect_other_sources_work()
+})
+
+test_that("a cache holding nothing but a newer format is left alone", {
+  for (stream in c("selection", "source")) {
+    local_pslr_clean()
+    add_newer_generation(trust_streams()[[stream]])
+    before <- folder_state(psl_cache_dir())
+    local_no_request()
+    expect_error(psl_refresh(trust_url), class = "pslr_refresh_schema_error")
+    expect_identical(folder_state(psl_cache_dir()), before)
+    expect_other_sources_work()
+  }
+})
+
+test_that("a newer record is kept even behind a later one", {
+  # Damage after it, or a record a pslr without this rule appended on top.
+  seed_trust_cache()
+  dir <- psl_selection_stream_dir()
+  add_newer_generation(dir)
+  file.copy(
+    file.path(dir, psl_generation_name(2L)),
+    file.path(dir, psl_generation_name(4L))
+  )
+  damage_generations(dir, 4L)
+  expect_error(psl_use("cache"), "Update pslr")
+
+  file.remove(file.path(dir, psl_generation_name(4L)))
+  record <- readRDS(file.path(dir, psl_generation_name(2L)))
+  record$generation <- 4L
+  saveRDS(record, file.path(dir, psl_generation_name(4L)))
+  expect_identical(psl_use("cache")$source, "cache")
+  before <- folder_state(psl_cache_dir())
+  local_no_request()
+  expect_error(psl_refresh(trust_url), class = "pslr_refresh_schema_error")
+  expect_identical(folder_state(psl_cache_dir()), before)
+})
+
+test_that("a newer pslr that writes during a refresh is not written over", {
+  for (stream in c("selection", "source")) {
+    seed_trust_cache()
+    dir <- trust_streams()[[stream]]
+    list <- write_test_list("during.example")
+    withr::local_options(
+      pslr.transport = function(request) {
+        add_newer_generation(dir)
+        file.copy(list, request$destfile, overwrite = TRUE)
+        new_psl_transport_response(
+          200L,
+          body_path = request$destfile,
+          bytes_downloaded = file.size(list)
+        )
+      }
+    )
+    kept <- lapply(trust_streams(), list.files)
+    kept[[stream]] <- c(kept[[stream]], psl_generation_name(3L))
+    snapshots <- folder_state(psl_snapshot_dir())
+
+    expect_error(
+      psl_refresh(trust_url, force = TRUE, activate = TRUE),
+      class = "pslr_refresh_schema_error"
+    )
+    expect_identical(lapply(trust_streams(), list.files), kept)
+    expect_identical(folder_state(psl_snapshot_dir()), snapshots)
+    expect_identical(psl_version()$source, "bundled")
+  }
+})
+
+test_that("only a whole number above the supported version is a newer format", {
+  expect_true(psl_is_newer_schema(2L, 1L))
+  expect_true(psl_is_newer_schema(2, 1L))
+  for (other in list(1L, 1, 0L, -1L, 1.5, NA, NaN, Inf, "2", NULL, 2:3, TRUE)) {
+    expect_false(psl_is_newer_schema(other, 1L))
+  }
+})

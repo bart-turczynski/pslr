@@ -123,17 +123,6 @@ psl_snapshots_published <- function() {
   unique(paste0("sha256:", substr(files, 8L, 71L)))
 }
 
-# The checksum `psl_use("cache")` would resolve to, or `NA` when there is no
-# trustworthy selection. A `recovered` or `corrupt` selection stream proves
-# nothing about the current selection and is reported as no selection at all,
-# exactly as `psl_status()` treats it.
-psl_snapshots_selected <- function() {
-  read <- psl_read_selection()
-  usable <- identical(read$status, "ok") &&
-    psl_valid_sha256_ref(read$record$checksum)
-  if (usable) read$record$checksum else NA_character_
-}
-
 # What each readable source stream currently says, reduced to a checksum and
 # whether that knowledge is the stream's own current generation. The request
 # URL is deliberately dropped here rather than filtered out later, so no code
@@ -180,7 +169,8 @@ psl_snapshots_context <- function(verify) {
   list(
     verify = verify,
     bundled = psl_snapshots_bundled_checksum(),
-    selected = psl_snapshots_selected(),
+    # `NA` when the selection cannot be trusted: no row is then marked.
+    selected = psl_cache_selection()$checksum,
     active = psl_snapshots_active_checksum(),
     sources = sources
   )

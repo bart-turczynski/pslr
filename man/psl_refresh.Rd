@@ -68,6 +68,10 @@ exposes a dangling reference. Refreshes of one source are serialized across
 processes; a second concurrent refresh of the same source makes no request
 and signals a busy error. A failed refresh records only a coarse attempt and
 leaves the cache, the selected snapshot, and the active matcher untouched.
+
+If a newer version of pslr has written this cache in a format this version
+cannot read, no request is made, nothing in the cache changes, and the error
+(class \code{pslr_refresh_schema_error}) says to update pslr.
 }
 \examples{
 if (interactive()) {

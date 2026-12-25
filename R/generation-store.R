@@ -94,9 +94,8 @@ psl_generation_numbers <- function(dir) {
 # Classify one published generation file. `validate` is a strict validator from
 # the schema layer (or NULL to accept any list). The failure reason is coarse
 # and deliberate: `unreadable` means the bytes are not a readable RDS object,
-# `unsupported_schema` means a record this pslr does not understand -- likely
-# written by a newer release -- and `invalid` means a structurally broken
-# record of a known schema.
+# `unsupported_schema` means a record in a newer format, written by a newer
+# pslr, and `invalid` means a structurally broken record.
 psl_store_classify <- function(path, generation, validate) {
   entry <- list(
     generation = generation,
@@ -113,23 +112,23 @@ psl_store_classify <- function(path, generation, validate) {
     return(entry)
   }
   problem <- if (is.null(validate)) {
-    if (is.list(record)) NULL else "A record must be a named list."
+    if (!is.list(record)) simpleError("A record must be a named list.")
   } else {
     tryCatch(
       {
         validate(record)
         NULL
       },
-      error = conditionMessage
+      error = identity
     )
   }
   if (!is.null(problem)) {
-    entry$reason <- if (grepl("schema version", problem, fixed = TRUE)) {
+    entry$reason <- if (inherits(problem, "pslr_newer_schema")) {
       "unsupported_schema"
     } else {
       "invalid"
     }
-    entry$message <- problem
+    entry$message <- conditionMessage(problem)
     return(entry)
   }
   entry$valid <- TRUE
@@ -193,6 +192,29 @@ psl_store_read <- function(dir, validate = NULL) {
     faults = faults,
     gaps = as.integer(gaps)
   )
+}
+
+# The generations of a stream read that a newer pslr wrote.
+psl_store_newer_generations <- function(read) {
+  newer <- vapply(
+    read$faults,
+    \(f) identical(f$reason, "unsupported_schema"),
+    logical(1L)
+  )
+  vapply(read$faults[newer], \(f) f$generation, integer(1L))
+}
+
+# Whether the record a stream read returned can be trusted to be the current
+# one: `ok` and `empty` as read, `newer` when a newer pslr has written since,
+# and `damaged` when anything else hides the newest generation. In the last two
+# cases the returned record, if any, is an older one.
+psl_store_trust <- function(read) {
+  if (read$status %in% c("empty", "ok")) {
+    return(read$status)
+  }
+  newer <- psl_store_newer_generations(read)
+  hidden <- is.na(read$generation) | newer > read$generation
+  if (length(newer) && any(hidden)) "newer" else "damaged"
 }
 
 # ---------------------------------------------------------------------------

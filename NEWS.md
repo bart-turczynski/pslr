@@ -2,6 +2,8 @@
 
 * **Breaking:** the cache of pslr 1.1.1 and earlier is no longer read; run `psl_refresh()` for a current one, after which `psl_cache_prune()` deletes the old files (#9).
 * `psl_status()` compares the bundled list with the official download by upstream commit and date, so an older or identical download is no longer `update_available`; downloaded lists show their `content_date` (#10).
+* `psl_use("cache")` and `psl_diff("cache")` stop when the record of the selected list is damaged, instead of using an older list; `psl_refresh()` repairs it (#11).
+* A cache that a newer pslr wrote in a newer format is never written to: `psl_refresh()` stops before any request with a `pslr_refresh_schema_error` that says to update pslr (#11).
 
 # pslr 1.2.2
 

@@ -241,6 +241,29 @@ psl_field_problem <- function(value, spec) {
   psl_field_value_problem(value, spec)
 }
 
+# Did a newer pslr write this? Only a whole number above the supported version
+# says so. No pslr ever wrote any other unsupported value, so that is damage.
+psl_is_newer_schema <- function(found, supported) {
+  psl_is_whole_number(found) && is.finite(found) && found > supported
+}
+
+# Refuse a record whose schema version this pslr does not support. A newer
+# version is signaled as `pslr_newer_schema`, because such a record is not
+# damaged and must never be replaced (decisions.md D23).
+psl_check_schema_version <- function(found, supported, what) {
+  if (identical(found, supported)) {
+    return(invisible(NULL))
+  }
+  stop(errorCondition(
+    sprintf(
+      "Unsupported %s schema version; this pslr supports version %d.",
+      what,
+      supported
+    ),
+    class = if (psl_is_newer_schema(found, supported)) "pslr_newer_schema"
+  ))
+}
+
 # Strictly validate one record against its schema. Rejects, in order: a
 # non-list; a missing or unknown schema version; missing fields; unknown
 # fields; and any field violating its contract. Returns `x` invisibly on
@@ -251,16 +274,7 @@ psl_validate_record <- function(x, fields, version, what) {
   if (!is.list(x) || is.null(names(x))) {
     stop(sprintf("A %s must be a named list.", what), call. = FALSE)
   }
-  if (!identical(x$schema_version, version)) {
-    stop(
-      sprintf(
-        "Unsupported %s schema version; this pslr supports version %d.",
-        what,
-        version
-      ),
-      call. = FALSE
-    )
-  }
+  psl_check_schema_version(x[["schema_version"]], version, what)
   missing <- setdiff(names(fields), names(x))
   if (length(missing)) {
     stop(

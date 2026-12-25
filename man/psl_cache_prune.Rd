@@ -53,10 +53,11 @@ so first retrieval is the only stable order for history.
 Pruning runs under the cache's publication lock and removes only complete
 \code{.dat}/\code{.rds} snapshot pairs, so it can never leave a reference pointing at
 bytes that are gone. Snapshot state pslr cannot fully read is treated as a
-reference it cannot see: if any source or selection stream is damaged,
-nothing is collected at all, and the damage is left visible rather than
-quietly erased. Pruning never reads or writes the reminder preference, which
-is configuration and lives outside the cache.
+reference it cannot see: if any source or selection stream is damaged, or
+written by a newer pslr in a format this version cannot read, nothing is
+collected at all, and the damage is left visible rather than quietly erased.
+Pruning never reads or writes the reminder preference, which is configuration
+and lives outside the cache.
 
 pslr 1.1.1 and earlier stored the cache in a format this version no longer
 reads: \code{current.rds}, and lists named \verb{psl-<hex>.dat}, where \verb{<hex>} is a

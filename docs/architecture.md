@@ -243,6 +243,11 @@ on a validated `200` or a usable `304`**; a failure may update attempt
 diagnostics but neither freshness timestamp, so a working cache and active
 matcher survive every failed operation byte-identically.
 
+`psl_cache_selection()` (`R/publication.R`) is the one answer to which cached
+list is selected and whether that record can be trusted; activation, diff,
+status, inventory and pruning all ask it. A record in a newer format is not
+damage and is never written over (D23).
+
 Same-source refreshes serialize across the whole network operation (source lock
 held from the state read through commit), which trades parallel requests to one
 endpoint for a simple non-regression guarantee. Different sources may download

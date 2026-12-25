@@ -158,8 +158,40 @@ psl_require_publishable <- function(checksum, what) {
 # valid predecessor.
 psl_stream_keep <- function() getOption("pslr.stream_keep", 8L)
 
+# What to say about a cache a newer pslr wrote.
+psl_newer_format_message <- function() {
+  sprintf(
+    paste0(
+      "A newer pslr wrote the cache in %s, in a format this version cannot ",
+      "read. Update pslr to use that cache."
+    ),
+    psl_cache_dir()
+  )
+}
+
+# Refuse to write over a newer format. Appending an old-format record on top of
+# a newer one, or compacting it away, would undo what the newer pslr stored, so
+# one such generation anywhere in a stream is enough (decisions.md D23).
+psl_refuse_newer_format <- function(...) {
+  for (read in list(...)) {
+    if (length(psl_store_newer_generations(read))) {
+      stop(psl_refresh_schema_error(psl_newer_format_message()))
+    }
+  }
+  invisible(NULL)
+}
+
+# The same for both streams a refresh of this source appends to.
+psl_refuse_newer_streams <- function(request_url) {
+  psl_refuse_newer_format(
+    psl_read_selection(),
+    psl_read_source_state(request_url)
+  )
+}
+
 # Append one generation and compact the stream behind it.
 psl_publish_append <- function(dir, build, validate) {
+  psl_refuse_newer_format(psl_store_read(dir, validate))
   path <- psl_store_append(dir, build, validate)
   psl_store_compact(dir, keep = psl_stream_keep(), validate = validate)
   path
@@ -380,11 +412,28 @@ psl_publish_selection <- function(
   )
 }
 
-# The current cache selection, as a store read result. `record$checksum` is
-# only trustworthy alongside `psl_snapshot_integrity()`, because pruning and
-# manual cache tampering both happen outside pslr's control.
+# The selection stream, as a store read result. Its `record` can be an older
+# selection, so a caller that acts on it asks `psl_cache_selection()` instead.
 psl_read_selection <- function() {
   psl_store_read(psl_selection_stream_dir(), validate_psl_selection)
+}
+
+# Which cached list is selected, and whether the record that says so can be
+# trusted: `status` is `empty`, `ok`, `newer` or `damaged`, as
+# `psl_store_trust()` defines them. Only `ok` names a list; an older selection
+# behind a record that cannot be read is no answer. Every caller gets the
+# answer here and decides only what to do about it. `checksum` still needs
+# `psl_snapshot_integrity()`, because pruning and manual cache tampering both
+# happen outside pslr's control.
+psl_cache_selection <- function() {
+  read <- psl_read_selection()
+  status <- psl_store_trust(read)
+  selected <- identical(status, "ok")
+  list(
+    status = status,
+    checksum = if (selected) read$record$checksum else NA_character_,
+    request_url = if (selected) read$record$request_url else NA_character_
+  )
 }
 
 psl_read_source_state <- function(request_url) {
@@ -421,6 +470,9 @@ psl_publish_refresh <- function(
     "Publishing a refresh"
   )
   psl_with_publish_lock({
+    # Before anything is written: the last append of a commit would be refused
+    # too late to leave the cache as it was.
+    psl_refuse_newer_streams(request_url)
     identity <- if (is.null(path)) {
       psl_require_publishable(checksum, "a refresh")
     } else {

@@ -124,13 +124,13 @@ psl_prune_partial_error <- function(removed, failed) {
 # The protected set
 # ---------------------------------------------------------------------------
 
-# What one stream contributes: the checksum it currently names, and whether the
-# stream is readable enough for its answer to be the whole truth.
-psl_prune_stream_reference <- function(read) {
+# What one source stream contributes: the checksum it currently names, and how
+# far that answer can be trusted.
+psl_prune_source_reference <- function(read) {
   checksum <- read$record$checksum
   list(
-    checksum = if (psl_valid_sha256_ref(checksum)) checksum else character(),
-    provable = read$status %in% c("empty", "ok")
+    checksum = if (is.null(checksum)) NA_character_ else checksum,
+    status = psl_store_trust(read)
   )
 }
 
@@ -150,13 +150,17 @@ psl_prune_source_reads <- function() {
 
 # Persistent references across the whole store: the selection plus every
 # source. `provable` is FALSE as soon as one stream cannot be read at its
-# newest generation.
+# newest generation, whether that is damaged or in a newer format.
 psl_prune_references <- function() {
-  reads <- c(list(psl_read_selection()), psl_prune_source_reads())
-  refs <- lapply(reads, psl_prune_stream_reference)
+  refs <- c(
+    list(psl_cache_selection()),
+    lapply(psl_prune_source_reads(), psl_prune_source_reference)
+  )
+  checksums <- vapply(refs, \(r) r$checksum, character(1L))
+  trust <- vapply(refs, \(r) r$status, character(1L))
   list(
-    checksums = unique(unlist(lapply(refs, \(r) r$checksum))),
-    provable = all(vapply(refs, \(r) r$provable, logical(1L)))
+    checksums = unique(checksums[!is.na(checksums)]),
+    provable = all(trust %in% c("empty", "ok"))
   )
 }
 
@@ -222,9 +226,8 @@ psl_prune_leftovers <- function() {
 # Is there a current selection whose snapshot verifies? Only then is what an
 # older pslr left behind certainly not the user's only cache.
 psl_prune_selection_verifies <- function() {
-  selection <- psl_read_selection()
-  identical(selection$status, "ok") &&
-    psl_snapshot_verified(selection$record$checksum)
+  # No checksum verifies when no selection can be trusted.
+  psl_snapshot_verified(psl_cache_selection()$checksum)
 }
 
 # ---------------------------------------------------------------------------
@@ -365,10 +368,11 @@ psl_prune_locked <- function(keep) {
 #' Pruning runs under the cache's publication lock and removes only complete
 #' `.dat`/`.rds` snapshot pairs, so it can never leave a reference pointing at
 #' bytes that are gone. Snapshot state pslr cannot fully read is treated as a
-#' reference it cannot see: if any source or selection stream is damaged,
-#' nothing is collected at all, and the damage is left visible rather than
-#' quietly erased. Pruning never reads or writes the reminder preference, which
-#' is configuration and lives outside the cache.
+#' reference it cannot see: if any source or selection stream is damaged, or
+#' written by a newer pslr in a format this version cannot read, nothing is
+#' collected at all, and the damage is left visible rather than quietly erased.
+#' Pruning never reads or writes the reminder preference, which is configuration
+#' and lives outside the cache.
 #'
 #' pslr 1.1.1 and earlier stored the cache in a format this version no longer
 #' reads: `current.rds`, and lists named `psl-<hex>.dat`, where `<hex>` is a

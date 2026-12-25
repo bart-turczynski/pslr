@@ -84,6 +84,16 @@ psl_status_corrupt_message <- function(what) {
   )
 }
 
+# Why a stream that is neither empty nor readable is no evidence. `status` is
+# its `psl_store_trust()`; `what` names the damaged record.
+psl_status_distrust_message <- function(status, what) {
+  if (identical(status, "newer")) {
+    psl_newer_format_message()
+  } else {
+    psl_status_corrupt_message(what)
+  }
+}
+
 psl_status_integrity_message <- function(integrity) {
   sprintf(
     paste0(
@@ -206,19 +216,22 @@ psl_status_cache_snapshot <- function(checksum, fallback = NA_character_) {
 # requested state here, so a stream that cannot be read is `unknown` rather
 # than something to route around.
 psl_status_inspect_cache <- function() {
-  selection <- psl_read_selection()
-  if (selection$status %in% c("corrupt", "recovered")) {
+  selection <- psl_cache_selection()
+  if (identical(selection$status, "empty")) {
+    return(psl_status_inspect_missing())
+  }
+  if (!identical(selection$status, "ok")) {
     return(psl_status_snapshot_fields(
       "cache",
       NA_character_,
       state = "unknown",
-      message = psl_status_corrupt_message("the cache selection record")
+      message = psl_status_distrust_message(
+        selection$status,
+        "the cache selection record"
+      )
     ))
   }
-  if (identical(selection$status, "empty")) {
-    return(psl_status_inspect_missing())
-  }
-  checksum <- selection$record$checksum
+  checksum <- selection$checksum
   integrity <- psl_snapshot_integrity(checksum, verify = TRUE)
   if (!identical(integrity, "ok")) {
     return(psl_status_snapshot_fields(
@@ -291,18 +304,19 @@ psl_status_source_result <- function(
   )
 }
 
-# Read one source's current state. An unreadable stream is `unknown`: a
-# recovered or corrupt stream must never be presented as confirmation.
+# Read one source's current state. A stream that cannot be read at its newest
+# generation is `unknown`: an older record must never pass as confirmation.
 psl_status_read_source <- function(request_url) {
   if (is.na(request_url)) {
     return(psl_status_source_result())
   }
   read <- psl_read_source_state(request_url)
-  if (read$status %in% c("corrupt", "recovered")) {
+  trust <- psl_store_trust(read)
+  if (!trust %in% c("empty", "ok")) {
     return(psl_status_source_result(
       request_url,
       state = "unknown",
-      message = psl_status_corrupt_message("the source record")
+      message = psl_status_distrust_message(trust, "the source record")
     ))
   }
   psl_status_source_result(request_url, record = read$record)
@@ -351,12 +365,7 @@ psl_status_source_scan <- function(checksum) {
 # Several sources recording the same bytes is ambiguous, and ambiguity is
 # `unknown`.
 psl_status_cache_source <- function(checksum) {
-  selection <- psl_read_selection()
-  selected <- if (identical(selection$status, "ok")) {
-    selection$record$request_url
-  } else {
-    NA_character_
-  }
+  selected <- psl_cache_selection()$request_url
   if (!is.na(selected)) {
     return(psl_status_read_source(selected))
   }
