@@ -178,11 +178,6 @@ psl_schema_field <- function(
   )
 }
 
-# Typed `NA` for a storage type; the default value of every optional field.
-psl_schema_na <- function(type) {
-  switch(type, character = NA_character_, integer = NA_integer_, logical = NA)
-}
-
 # Is `x` a single non-missing whole number, of either numeric type? An infinite
 # value counts as whole; refusing one is up to the caller.
 psl_is_whole_number <- function(x) {
@@ -443,7 +438,6 @@ psl_source_attempt_results <- c(
   "http_status_error",
   "response_limit_error",
   "validation_error",
-  "local_corruption_error",
   "schema_error",
   "publication_error"
 )

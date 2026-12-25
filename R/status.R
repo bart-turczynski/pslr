@@ -390,17 +390,6 @@ psl_status_cache_source <- function(checksum) {
 # State precedence
 # ---------------------------------------------------------------------------
 
-# The retained reminder interval, in whole days; the documented default when no
-# preference has been stored or the stored one cannot be read.
-psl_status_interval <- function() {
-  read <- psl_store_read(psl_reminder_stream_dir(), validate_psl_reminder_pref)
-  if (identical(read$status, "ok")) {
-    read$record$interval
-  } else {
-    psl_reminder_default_interval
-  }
-}
-
 # The freshness claim for a snapshot that IS associated with a source. Order
 # here is the normative precedence: unknown, then update_available, then
 # never_checked, then check_due, then confirmed_current.
@@ -649,7 +638,8 @@ psl_status <- function(snapshot = "active", ..., now = psl_now()) {
   now <- psl_status_now(now)
   inspected <- psl_status_inspect(selector)
   source <- psl_status_source(inspected)
-  fields <- psl_status_resolve(inspected, source, now, psl_status_interval())
+  interval <- psl_reminder_read()$interval
+  fields <- psl_status_resolve(inspected, source, now, interval)
   new_psl_status(c(list(snapshot = selector), fields))
 }
 

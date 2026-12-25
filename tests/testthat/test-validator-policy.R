@@ -169,7 +169,12 @@ test_that("delta-seconds accepts only non-negative integers", {
   expect_equal(psl_delta_seconds("-1"), NA_integer_)
   expect_equal(psl_delta_seconds("1.5"), NA_integer_)
   expect_equal(psl_delta_seconds("one"), NA_integer_)
+  expect_equal(
+    psl_delta_seconds("Wed, 21 Oct 2026 07:28:00 GMT"),
+    NA_integer_
+  )
   expect_equal(psl_delta_seconds(NA_character_), NA_integer_)
+  expect_equal(psl_delta_seconds(NULL), NA_integer_)
 })
 
 test_that("remaining freshness is max-age minus Age", {

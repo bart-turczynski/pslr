@@ -43,10 +43,10 @@ runtime_normalizer_meta <- function() {
 
 # The `psl_version()`-shaped snapshot-metadata schema, owned in one place:
 # field order and per-field storage type. This is the single source of truth
-# consumed by `new_psl_meta()` (construction + defaults), `validate_psl_meta()`
-# (checked boundary), and `as_psl_version_df()` (the one-row data.frame). The
-# source-identity fields carry a typed `NA` default; the normalization
-# identifiers default to the runtime normalizer (PRD s7.4).
+# consumed by `new_psl_meta()` (construction + defaults) and
+# `as_psl_version_df()` (the one-row data.frame). The source-identity fields
+# carry a typed `NA` default; the normalization identifiers default to the
+# runtime normalizer (PRD s7.4).
 psl_meta_fields <- c(
   source = "character",
   url = "character",
@@ -77,42 +77,6 @@ new_psl_meta <- function(...) {
     runtime_normalizer_meta()
   )
   utils::modifyList(base, list(...))
-}
-
-# Validate a snapshot-metadata list against the schema: every field present,
-# each a length-1 vector of its declared storage type. Returns `x` invisibly on
-# success; errors otherwise. A checked boundary for callers that must trust a
-# meta object's shape.
-validate_psl_meta <- function(x) {
-  if (!is.list(x)) {
-    stop("`x` must be a metadata list.", call. = FALSE)
-  }
-  missing <- setdiff(names(psl_meta_fields), names(x))
-  if (length(missing)) {
-    stop(
-      "Metadata is missing required field(s): ",
-      toString(missing),
-      ".",
-      call. = FALSE
-    )
-  }
-  for (field in names(psl_meta_fields)) {
-    type <- psl_meta_fields[[field]]
-    value <- x[[field]]
-    ok <- length(value) == 1L &&
-      switch(
-        type,
-        character = is.character(value),
-        integer = is.integer(value)
-      )
-    if (!ok) {
-      stop(
-        sprintf("Metadata field `%s` must be a length-1 %s.", field, type),
-        call. = FALSE
-      )
-    }
-  }
-  invisible(x)
 }
 
 # Backwards-compatible alias for the constructor (PRD s7.4). Existing callers
@@ -179,12 +143,6 @@ psl_activate_snapshot <- function(snapshot) {
 psl_activate_engine <- function(engine) {
   the_matcher$state <- engine
   invisible(engine$snapshot$meta)
-}
-
-# Activate a validated rule table under `meta`. A thin wrapper that builds the
-# snapshot descriptor and hands it to the activation choke-point.
-psl_set_active <- function(rules, meta, rebuilt = FALSE) {
-  psl_activate_snapshot(new_psl_snapshot(rules, meta, rebuilt = rebuilt))
 }
 
 # Re-parse the bundled `.dat` source under the runtime normalizer. Used when the
@@ -336,9 +294,6 @@ psl_default_engine <- function() {
 
 # The default engine's snapshot descriptor (rules, metadata, source identity).
 active_snapshot <- function() psl_default_engine()$snapshot
-
-# The default engine's matcher pointer (PRD s8.2).
-active_matcher <- function() psl_default_engine()$matcher
 
 # The default engine's result cache (PRD s8.2). Engine-local, minted empty by
 # `new_psl_engine()` and lazily initialized on first store via the bundled init.

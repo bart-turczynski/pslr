@@ -13,13 +13,10 @@
 # and is reached through `requireNamespace()`. Tests inject their own function
 # through the `pslr.transport` option and never touch the network.
 #
-# Redirects are followed ONE HOP AT A TIME by default (`follow_redirects =
-# FALSE`): a `3xx` comes back as an ordinary response carrying its `location`
-# header, and the caller decides whether that hop is allowed. The redirect
-# policy itself -- HTTPS only, same-origin, at most five hops, validator
-# scoping -- belongs to the URL layer, not here. The response also carries
-# `effective_url` and a `redirects` count so a caller that opts into
-# `follow_redirects = TRUE` can still see where it ended up.
+# A transport follows no redirect: a `3xx` comes back as an ordinary response
+# carrying its `location` header, and the caller decides whether that hop is
+# allowed. The redirect policy itself -- HTTPS only, same-origin, at most five
+# hops, validator scoping -- belongs to the URL layer, not here.
 
 # ---------------------------------------------------------------------------
 # Seams
@@ -222,8 +219,7 @@ new_psl_transport_request <- function(
   headers = psl_empty_headers(),
   connect_timeout = psl_connect_timeout(),
   timeout = psl_total_timeout(),
-  max_bytes = psl_max_source_bytes(),
-  follow_redirects = FALSE
+  max_bytes = psl_max_source_bytes()
 ) {
   psl_check_empty_dots(...)
   request <- list(
@@ -232,8 +228,7 @@ new_psl_transport_request <- function(
     headers = psl_normalize_headers(headers),
     connect_timeout = connect_timeout,
     timeout = timeout,
-    max_bytes = max_bytes,
-    follow_redirects = follow_redirects
+    max_bytes = max_bytes
   )
   validate_psl_transport_request(structure(
     request,
@@ -251,7 +246,6 @@ validate_psl_transport_request <- function(x) {
   psl_check_positive_number(x$connect_timeout, "connect_timeout")
   psl_check_positive_number(x$timeout, "timeout")
   psl_check_positive_number(x$max_bytes, "max_bytes")
-  psl_check_flag(x$follow_redirects, "follow_redirects")
   x
 }
 
@@ -268,8 +262,7 @@ new_psl_transport_response <- function(
   headers = psl_empty_headers(),
   effective_url = NA_character_,
   body_path = NA_character_,
-  bytes_downloaded = 0L,
-  redirects = 0L
+  bytes_downloaded = 0L
 ) {
   psl_check_empty_dots(...)
   response <- list(
@@ -277,8 +270,7 @@ new_psl_transport_response <- function(
     headers = psl_normalize_headers(headers),
     effective_url = effective_url,
     body_path = body_path,
-    bytes_downloaded = psl_as_count(bytes_downloaded),
-    redirects = psl_as_count(redirects)
+    bytes_downloaded = psl_as_count(bytes_downloaded)
   )
   validate_psl_transport_response(structure(
     response,
@@ -309,18 +301,6 @@ psl_check_response_status <- function(status) {
   invisible(NULL)
 }
 
-# `NA` is a valid count: a transport that followed redirects itself may not
-# know how many there were.
-psl_check_response_redirects <- function(redirects) {
-  ok <- is.integer(redirects) &&
-    length(redirects) == 1L &&
-    (is.na(redirects) || redirects >= 0L)
-  if (!ok) {
-    stop("`redirects` must be a non-negative count or NA.", call. = FALSE)
-  }
-  invisible(NULL)
-}
-
 validate_psl_transport_response <- function(x) {
   if (!inherits(x, "psl_transport_response")) {
     stop("A transport must return a psl_transport_response.", call. = FALSE)
@@ -335,7 +315,6 @@ validate_psl_transport_response <- function(x) {
   if (!count_ok) {
     stop("`bytes_downloaded` must be a non-negative count.", call. = FALSE)
   }
-  psl_check_response_redirects(x$redirects)
   x
 }
 
@@ -366,7 +345,7 @@ psl_response_retry_after <- function(response) {
   if (!response$status %in% c(429L, 503L)) {
     return(NA_integer_)
   }
-  psl_retry_after_seconds(psl_response_header(response, "retry-after"))
+  psl_delta_seconds(psl_response_header(response, "retry-after"))
 }
 
 # Turn a non-successful response into the classed HTTP error, preserving a
@@ -451,7 +430,7 @@ psl_curl_strip_hosts <- function(message) {
 # anywhere: a failed refresh is reported, never silently repeated.
 psl_curl_handle <- function(request) {
   handle <- curl::new_handle(
-    followlocation = request$follow_redirects,
+    followlocation = FALSE,
     connecttimeout = as.numeric(request$connect_timeout),
     timeout = as.numeric(request$timeout),
     maxfilesize_large = as.numeric(request$max_bytes),
@@ -462,15 +441,6 @@ psl_curl_handle <- function(request) {
     curl::handle_setheaders(handle, .list = as.list(request$headers))
   }
   handle
-}
-
-# Redirect hops libcurl actually followed, or `NA` when it cannot be read.
-psl_curl_redirects <- function(handle) {
-  hops <- tryCatch(curl::handle_data(handle)$redirects, error = \(e) NULL)
-  if (is.null(hops) || length(hops) != 1L || is.na(hops)) {
-    return(NA_integer_)
-  }
-  as.integer(hops)
 }
 
 # The production transport. Every failure leaves the response contract intact:
@@ -492,7 +462,7 @@ psl_curl_transport <- function(request) {
     curl::curl_fetch_disk(request$url, request$destfile, handle = handle),
     error = function(cnd) psl_curl_failed(cnd, request)
   )
-  psl_curl_response(fetched, handle, request)
+  psl_curl_response(fetched, request)
 }
 
 # Translate a libcurl failure into the classed error it belongs to. A transfer
@@ -518,7 +488,7 @@ psl_curl_failed <- function(cnd, request) {
 # Assemble the response, enforcing the decoded-body ceiling on what actually
 # landed on disk. `maxfilesize_large` only guards what libcurl transfers, so a
 # compressed body that expands past the ceiling is caught here instead.
-psl_curl_response <- function(fetched, handle, request) {
+psl_curl_response <- function(fetched, request) {
   status <- as.integer(fetched$status_code)
   size <- file.size(request$destfile)
   size <- if (length(size) != 1L || is.na(size)) 0 else as.numeric(size)
@@ -540,8 +510,7 @@ psl_curl_response <- function(fetched, handle, request) {
     headers = psl_normalize_headers(psl_curl_headers(fetched$headers)),
     effective_url = fetched$url,
     body_path = if (has_body) request$destfile else NA_character_,
-    bytes_downloaded = if (has_body) as.integer(size) else 0L,
-    redirects = psl_curl_redirects(handle)
+    bytes_downloaded = if (has_body) as.integer(size) else 0L
   )
 }
 

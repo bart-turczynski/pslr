@@ -308,8 +308,7 @@ psl_fetch_with_policy <- function(
       current,
       destfile,
       ...,
-      headers = c(headers, validator),
-      follow_redirects = FALSE
+      headers = c(headers, validator)
     ))
     if (!identical(psl_response_class(response), "redirect")) {
       return(list(

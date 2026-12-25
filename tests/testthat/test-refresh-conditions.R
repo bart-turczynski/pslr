@@ -158,7 +158,6 @@ test_that("every refresh error family is rooted at pslr_refresh_error", {
     psl_refresh_http_status_error(500L),
     psl_refresh_response_limit_error(100, 64),
     psl_refresh_validation_error("not a PSL"),
-    psl_refresh_local_corruption_error("checksum mismatch"),
     psl_refresh_schema_error("unknown schema"),
     psl_refresh_publication_error("could not publish")
   )
@@ -258,19 +257,6 @@ test_that("an HTTP status error states the status and preserves Retry-After", {
   expect_equal(cnd$retry_after, 42L)
   expect_match(conditionMessage(cnd), "HTTP 503")
   expect_match(conditionMessage(cnd), "Retry after 42 seconds")
-})
-
-test_that("Retry-After parses delta-seconds and rejects anything else", {
-  expect_equal(psl_retry_after_seconds("120"), 120L)
-  expect_equal(psl_retry_after_seconds(" 30 "), 30L)
-  expect_equal(
-    psl_retry_after_seconds("Wed, 21 Oct 2026 07:28:00 GMT"),
-    NA_integer_
-  )
-  expect_equal(psl_retry_after_seconds("-5"), NA_integer_)
-  expect_equal(psl_retry_after_seconds("1.5"), NA_integer_)
-  expect_equal(psl_retry_after_seconds(NA_character_), NA_integer_)
-  expect_equal(psl_retry_after_seconds(NULL), NA_integer_)
 })
 
 test_that("a lock-busy condition maps onto the refresh busy error", {

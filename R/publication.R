@@ -140,11 +140,6 @@ psl_snapshot_integrity <- function(checksum, verify = FALSE) {
   if (psl_snapshot_size_matches(bytes, record)) "ok" else "unknown_schema"
 }
 
-# Is this checksum safe to reference from a published record?
-psl_snapshot_publishable <- function(checksum) {
-  identical(psl_snapshot_integrity(checksum), "ok")
-}
-
 # ---------------------------------------------------------------------------
 # Guards and seams
 # ---------------------------------------------------------------------------
