@@ -208,6 +208,33 @@ test_that("a control character in the URL is rejected", {
   )
 })
 
+test_that("a URL that is not valid UTF-8 is a policy error", {
+  local_utf8_ctype()
+  local_pslr_clean()
+  bad <- "https://user:secret\xfe@e.com/\xff"
+  marked <- bad
+  Encoding(marked) <- "bytes"
+  for (url in list(bad, marked)) {
+    expect_no_warning(
+      cnd <- expect_error(
+        psl_refresh(url),
+        class = "pslr_refresh_url_policy_error"
+      )
+    )
+    expected <- "https://<redacted>@e.com/<ff>"
+    expect_match(conditionMessage(cnd), expected, fixed = TRUE)
+    expect_match(conditionMessage(cnd), "not valid UTF-8")
+    expect_identical(cnd$request_url, expected)
+    expect_no_match(paste(format(cnd), collapse = "\n"), "secret")
+  }
+  # A URL marked as Latin-1 can be translated, so nothing about it is invalid.
+  latin1 <- "https://e.com/\xfc"
+  Encoding(latin1) <- "latin1"
+  expect_identical(psl_normalize_source_url(latin1), "https://e.com/\u00fc")
+  utf8 <- "https://e.com/\u00fc"
+  expect_identical(psl_normalize_source_url(utf8), utf8)
+})
+
 test_that("a non-string URL is rejected", {
   expect_error(psl_normalize_source_url(NA_character_), "single non-empty")
   expect_error(psl_normalize_source_url(""), "single non-empty")
