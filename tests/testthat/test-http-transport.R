@@ -890,6 +890,16 @@ test_that("a response takes only a single whole status inside 100 to 599", {
   }
 })
 
+test_that("a response byte count is a single whole number, never unknown", {
+  for (count in list(integer(), 1:2, NULL, NA_integer_, -1L, 1.5, "1")) {
+    expect_error(
+      new_psl_transport_response(200L, bytes_downloaded = count),
+      "`bytes_downloaded` must be a non-negative count.",
+      fixed = TRUE
+    )
+  }
+})
+
 test_that("a response redirect count may be unknown but not negative", {
   unknown <- new_psl_transport_response(200L, redirects = NA_integer_)
   expect_identical(unknown$redirects, NA_integer_)
