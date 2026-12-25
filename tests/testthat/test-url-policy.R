@@ -235,7 +235,7 @@ test_that("Latin-1 bytes that have no character are not text", {
     url <- rawToChar(c(charToRaw("https://e.com/"), as.raw(byte)))
     Encoding(url) <- "latin1"
     expect_identical(
-      is.na(psl_url_text(url)),
+      is.na(psl_readable_text(url)),
       byte %in% c(0x81, 0x8d, 0x8f, 0x90, 0x9d)
     )
   }

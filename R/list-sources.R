@@ -236,7 +236,7 @@ path_snapshot <- function(path) {
       call. = FALSE
     )
   }
-  if (!file.exists(path)) {
+  if (!psl_file_exists(path)) {
     stop(
       sprintf("PSL source file not found: %s", psl_redact_path(path)),
       call. = FALSE

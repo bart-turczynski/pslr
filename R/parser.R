@@ -347,7 +347,7 @@ read_psl_file <- function(path) {
   if (!is.character(path) || length(path) != 1L || is.na(path)) {
     psl_parse_abort("`path` must be a single file path")
   }
-  if (!file.exists(path)) {
+  if (!psl_file_exists(path)) {
     psl_parse_abort(sprintf(
       "PSL source file not found: %s",
       psl_redact_path(path)

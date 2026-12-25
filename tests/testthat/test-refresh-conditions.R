@@ -262,11 +262,16 @@ test_that("only a URL that cannot hold a login is shown", {
 })
 
 test_that("a host, a rule or a path that is an address hides its login", {
-  expect_identical(psl_redact_text("a b.example"), "a b.example")
-  expect_identical(
-    psl_redact_text("https://example.org/list"),
-    "https://example.org/list"
+  mistakes <- c(
+    "a b.example",
+    "https://example.org/list",
+    "example.org:8080",
+    "localhost:8080",
+    "[2001:db8::1]"
   )
+  for (text in mistakes) {
+    expect_identical(psl_redact_text(text), text)
+  }
   hidden <- "<not shown, may hold a login>"
   for (url in setdiff(secret_urls, "https://user:secret")) {
     expect_identical(psl_redact_text(url), hidden)

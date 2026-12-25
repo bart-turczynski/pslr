@@ -38,7 +38,7 @@ psl_redact_url <- function(url) {
   if (!is.character(url) || length(url) != 1L || is.na(url)) {
     return(NA_character_)
   }
-  url <- psl_url_text(url)
+  url <- psl_readable_text(url)
   if (is.na(url) || grepl("[[:cntrl:][:space:]]", url)) {
     return(NA_character_)
   }
@@ -69,9 +69,13 @@ psl_redact_authority <- function(authority) {
 }
 
 # `text` as an error may show it, for text that should be a host or a rule but
-# may be an address: neither has an "@" or a "://".
+# may be an address, or the first part of one: neither has an "@" or a colon. A
+# host with a port and an IPv6 address are common mistakes and are shown.
 psl_redact_text <- function(text) {
-  if (!grepl("@|%40|://", text, useBytes = TRUE)) {
+  shape <- "^((localhost|[^:]*[.][^:]*):[0-9]*|[][0-9A-Fa-f:.]+|[^:]*)$"
+  harmless <- grepl(shape, text, useBytes = TRUE) &&
+    !grepl("@|%40", text, useBytes = TRUE)
+  if (harmless) {
     return(text)
   }
   shown <- psl_redact_url(text)
@@ -82,8 +86,13 @@ psl_redact_text <- function(text) {
 # is in the first component, or behind a colon other than a drive's.
 psl_redact_path <- function(path) {
   rest <- sub("^[A-Za-z]:[/\\\\]", "/", path, useBytes = TRUE)
-  address <- "://|^//.*(@|%40)|:.*(@|%40)|^[^/\\\\]*(@|%40)"
+  address <- "://|:.*(@|%40)|^//.*(@|%40)|^(//)?[^/\\\\]*(:|@|%40)"
   if (grepl(address, rest, useBytes = TRUE)) psl_redact_text(path) else path
+}
+
+# Does the file exist? R warns about a path it cannot translate, and quotes it.
+psl_file_exists <- function(path) {
+  suppressWarnings(file.exists(path))
 }
 
 # ---------------------------------------------------------------------------

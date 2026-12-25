@@ -141,41 +141,12 @@ psl_check_source_url_parts <- function(parts, url) {
   invisible(NULL)
 }
 
-# `url` as text that every string function can read, or `NA` when its bytes are
-# not valid in the encoding it is marked with. A URL marked "bytes" is read as
-# UTF-8.
-#
-# The bytes are checked as they are, never after enc2utf8(): R 4.1 writes a byte
-# it cannot translate as "<ff>" (in a C session every R does), so the result is
-# always valid. substring() then stops on the URL itself, and its error quotes
-# the rest of it (#24).
-#
-# R reads text marked Latin-1 as Windows-1252, where five bytes have no
-# character. Unmarked text is valid when it is UTF-8 or, in a session of
-# another encoding, valid in that one. nchar() is `NA` for text that a
-# multibyte session cannot read, whatever the R version.
-psl_url_text <- function(url) {
-  if (identical(Encoding(url), "bytes")) {
-    Encoding(url) <- "UTF-8"
-  }
-  valid <- if (identical(Encoding(url), "latin1")) {
-    !any(charToRaw(url) %in% as.raw(c(0x81, 0x8d, 0x8f, 0x90, 0x9d)))
-  } else {
-    validUTF8(url) ||
-      (identical(Encoding(url), "unknown") &&
-        !is.na(iconv(url, from = "", to = "UTF-8")))
-  }
-  if (valid && !is.na(nchar(url, allowNA = TRUE))) url else NA_character_
-}
-
-# Is `url` a source identity: a URL the policy accepts, already normalized? The
-# cache records hold no other, so one that names anything else is damaged.
+# May a cache record name `url` as a source? pslr saves only URLs without a
+# login, a query or a fragment, so a record that names another one is damaged.
+# Byte by byte and without the rest of the URL policy, because the answer must
+# not depend on the session or on the pslr version that wrote the record.
 psl_is_source_url <- function(url) {
-  normalized <- tryCatch(
-    psl_normalize_source_url(url),
-    pslr_refresh_url_policy_error = \(cnd) NULL
-  )
-  identical(normalized, url)
+  grepl("^https://[][A-Za-z0-9._:-]+/[^?#]*$", url, useBytes = TRUE)
 }
 
 # Accept one refresh source URL and return its normalized form: the source
@@ -188,7 +159,7 @@ psl_normalize_source_url <- function(url) {
   }
   # Before the first match, which would fail on it. The error leaves the URL
   # out: a stray byte can hide a credential from the redactor.
-  url <- psl_url_text(url)
+  url <- psl_readable_text(url)
   if (is.na(url)) {
     stop(psl_refresh_url_policy_error(
       "Refresh refused: the URL is not valid UTF-8."
@@ -274,10 +245,14 @@ psl_redirect_target <- function(current_url, location) {
   }
   target <- psl_normalize_source_url(target)
   if (!psl_same_origin(target, current_url)) {
-    psl_url_policy_stop(
-      "Refresh refused: %s, the redirect target, is not same-origin.",
-      target
-    )
+    shown <- psl_redact_url(target)
+    stop(psl_refresh_url_policy_error(
+      sprintf(
+        "Refresh refused: the redirect target%s is not same-origin.",
+        if (is.na(shown)) "" else paste0(" ", shown)
+      ),
+      request_url = target
+    ))
   }
   target
 }

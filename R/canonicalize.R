@@ -19,6 +19,9 @@ trunc_for_msg <- function(s) {
   if (!validUTF8(s)) {
     return("<undecodable bytes>")
   }
+  if (identical(Encoding(s), "bytes")) {
+    Encoding(s) <- "UTF-8"
+  }
   # An address passed as a host may hold a login.
   s <- psl_redact_text(s)
   if (nchar(s) > 60L) paste0(substr(s, 1L, 60L), "...") else s

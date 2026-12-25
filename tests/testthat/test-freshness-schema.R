@@ -291,6 +291,75 @@ test_that("a source-state generation rejects malformed scalar fields", {
   )
 })
 
+test_that("no cache record may name an address with a login or a query", {
+  ok <- "https://example.org/list.dat"
+  records <- list(
+    list(
+      new_psl_source_state(
+        request_url = ok,
+        effective_url = ok,
+        validator_url = ok
+      ),
+      validate_psl_source_state,
+      c("request_url", "effective_url", "validator_url")
+    ),
+    list(
+      new_psl_selection(strrep("a", 64L), request_url = ok),
+      validate_psl_selection,
+      "request_url"
+    ),
+    list(
+      new_psl_snapshot_descriptor(
+        strrep("a", 64L),
+        1L,
+        "cache",
+        "x",
+        origin_url = ok
+      ),
+      validate_psl_snapshot_descriptor,
+      "origin_url"
+    )
+  )
+  refused <- c(
+    "https://user:secret@e.test/",
+    "user:secret@e.test",
+    "https://e/?q"
+  )
+  for (record in records) {
+    for (field in record[[3L]]) {
+      for (url in refused) {
+        bad <- record[[1L]]
+        bad[[field]] <- url
+        cnd <- expect_error(
+          record[[2L]](bad),
+          sprintf("`%s` must be a source address", field)
+        )
+        expect_no_match(condition_text(cnd), "secret")
+      }
+    }
+  }
+})
+
+test_that("a record's address is valid whatever the session and its mark", {
+  urls <- c(
+    "https://e.test/\xc3\xa9.dat",
+    "https://e.test/\xe9.dat",
+    "https://e.test/\xe2\x80\x83",
+    "https://[::1]:8443/a@b"
+  )
+  check <- function() {
+    for (url in urls) {
+      for (mark in c("unknown", "UTF-8", "latin1", "bytes")) {
+        Encoding(url) <- mark
+        expect_true(psl_is_source_url(url))
+      }
+    }
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})
+
 test_that("an unknown source-state schema version is rejected", {
   future <- new_psl_source_state(request_url = "https://example.org/list.dat")
   future$schema_version <- psl_source_state_schema_version + 1L

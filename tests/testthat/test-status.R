@@ -692,7 +692,6 @@ test_that("a cache record that names an address with a login is damaged", {
     paste(c(out, warned), collapse = "\n")
   }
   checksum <- seed_confirmed_cache()
-  plant(psl_source_stream_dir(psl_official_url), "effective_url")
   plant(psl_selection_stream_dir(), "request_url")
   path <- psl_snapshot_descriptor_path(checksum)
   descriptor <- readRDS(path)

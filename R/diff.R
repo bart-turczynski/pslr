@@ -123,9 +123,9 @@ psl_diff_table_keys <- function(canonical_rule, kind, arg) {
   check <- \(bad, detail) psl_diff_check_rows(bad, canonical_rule, arg, detail)
   # First, because the checks below cut and match the text, which stops on a
   # stray byte.
-  encoding <- Encoding(canonical_rule)
-  valid <- validUTF8(psl_declare_utf8(canonical_rule)) & encoding != "bytes"
-  check(!valid & encoding != "latin1", "which is not valid UTF-8")
+  readable <- psl_readable_text(canonical_rule)
+  check(is.na(readable), "which is not valid UTF-8")
+  canonical_rule <- readable
   psl_diff_check_markers(canonical_rule, kind, arg)
   key <- punycoder::host_normalize(psl_strip_marker(canonical_rule, kind))
   check(is.na(key), "which could not be canonicalized")
@@ -186,7 +186,7 @@ psl_diff_source_snapshot <- function(x, arg) {
   if (identical(x, "cache")) {
     return(cache_snapshot())
   }
-  if (!file.exists(x)) {
+  if (!psl_file_exists(x)) {
     psl_diff_abort(
       arg,
       sprintf(

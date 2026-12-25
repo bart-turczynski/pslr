@@ -14,7 +14,11 @@ secret_urls <- c(
   "https://user:1?secret@e.test/",
   "https://user:1#secret@e.test/",
   "https://us@er:1/secret@e.test/",
-  "https://e.test/https://user:secret@f.test/"
+  "https://e.test/https://user:secret@f.test/",
+  "https:/user:secret",
+  "user:secret x@e.test/",
+  "user:secret\uff20e.test",
+  "us\u00e9r:secret@e.test/"
 )
 
 # Everything a user can see of a condition: its message, its fields, its print.

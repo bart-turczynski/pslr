@@ -350,8 +350,8 @@ psl_snapshot_fields <- list(
   origin_url = psl_schema_field(
     "character",
     optional = TRUE,
-    check = \(v) psl_is_source_url(v),
-    message = "must be a normalized https URL"
+    check = \(x) psl_is_source_url(x),
+    message = "must be a source address"
   ),
   parser = psl_schema_field("character"),
   normalization_profile = psl_schema_field("character"),
@@ -456,20 +456,20 @@ psl_source_state_fields <- list(
   ),
   request_url = psl_schema_field(
     "character",
-    check = \(v) psl_is_source_url(v),
-    message = "must be a normalized https URL"
+    check = \(x) psl_is_source_url(x),
+    message = "must be a source address"
   ),
   effective_url = psl_schema_field(
     "character",
     optional = TRUE,
-    check = \(v) psl_is_source_url(v),
-    message = "must be a normalized https URL"
+    check = \(x) psl_is_source_url(x),
+    message = "must be a source address"
   ),
   validator_url = psl_schema_field(
     "character",
     optional = TRUE,
-    check = \(v) psl_is_source_url(v),
-    message = "must be a normalized https URL"
+    check = \(x) psl_is_source_url(x),
+    message = "must be a source address"
   ),
   checksum = psl_schema_field(
     "character",
@@ -584,8 +584,8 @@ psl_selection_fields <- list(
   request_url = psl_schema_field(
     "character",
     optional = TRUE,
-    check = \(v) psl_is_source_url(v),
-    message = "must be a normalized https URL"
+    check = \(x) psl_is_source_url(x),
+    message = "must be a source address"
   ),
   selected_at = psl_schema_field(
     "character",

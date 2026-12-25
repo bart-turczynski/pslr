@@ -51,3 +51,35 @@ psl_escape_invalid_utf8 <- function(x) {
   x[bad] <- iconv(x[bad], from = "latin1", to = "ASCII", sub = "byte")
   x
 }
+
+# `x` as text that every string function can read: each element whose bytes are
+# not valid in the encoding it is marked with becomes `NA`, and one marked
+# "bytes" is read as UTF-8.
+#
+# The bytes are checked as they are, never after enc2utf8(): R 4.1 writes a byte
+# it cannot translate as "<ff>" (in a C session every R does), so the result is
+# always valid. substring() then stops on the text itself, and its error quotes
+# the rest of it (#24).
+#
+# R reads text marked Latin-1 as Windows-1252, where five bytes have no
+# character. Unmarked text is valid when it is UTF-8 or, in a session of
+# another encoding, valid in that one. nchar() is `NA` for text that a
+# multibyte session cannot read, whatever the R version.
+psl_readable_text <- function(x) {
+  bytes <- Encoding(x) == "bytes"
+  Encoding(x[bytes]) <- "UTF-8"
+  encoding <- Encoding(x)
+  valid <- validUTF8(x)
+  native <- !valid & encoding == "unknown"
+  valid[native] <- !is.na(iconv(x[native], from = "", to = "UTF-8"))
+  latin1 <- encoding == "latin1"
+  undefined <- as.raw(c(0x81, 0x8d, 0x8f, 0x90, 0x9d))
+  valid[latin1] <- vapply(
+    x[latin1],
+    \(s) !any(charToRaw(s) %in% undefined),
+    logical(1)
+  )
+  valid <- valid & !is.na(nchar(x, allowNA = TRUE))
+  x[!valid] <- NA_character_
+  x
+}
