@@ -43,9 +43,11 @@ psl_redact_url <- function(url) {
     return(NA_character_)
   }
   parts <- psl_parse_absolute_url(url)
-  if (is.null(parts)) {
-    return(NA_character_)
-  }
+  if (is.null(parts)) NA_character_ else psl_redact_url_parts(parts)
+}
+
+# The same for a parsed URL.
+psl_redact_url_parts <- function(parts) {
   authority <- psl_redact_authority(parts$authority)
   behind_host <- paste0(parts$path, parts$query, parts$fragment)
   if (is.na(authority) || grepl("@|%40", behind_host)) {
