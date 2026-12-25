@@ -189,6 +189,53 @@ test_that("a byte that cannot be translated stays as it is", {
   check()
 })
 
+test_that("a host marked Latin-1 gives the answers of its UTF-8 twin (#26)", {
+  utf8 <- c("b\u00fccher.de", "www.caf\u00e9.co.uk.", "\u20ac.com", "a.com")
+  latin1 <- iconv(utf8, "UTF-8", "CP1252")
+  Encoding(latin1) <- "latin1"
+  expect_identical(Encoding(latin1), c("latin1", "latin1", "latin1", "unknown"))
+  check <- function() {
+    for (query in list(
+      public_suffix,
+      registrable_domain,
+      suffix_extract,
+      is_public_suffix,
+      public_suffix_rule
+    )) {
+      expect_identical(query(latin1, invalid = "error"), query(utf8))
+    }
+    # Both spellings are one host in one call.
+    expect_identical(
+      registrable_domain(c(latin1[[1L]], utf8[[1L]])),
+      rep("xn--bcher-kva.de", 2L)
+    )
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+  refused <- "b\xfc cher.de"
+  Encoding(refused) <- "latin1"
+  expect_error(
+    registrable_domain(refused, invalid = "error"),
+    "position 1: b\u00fc cher.de",
+    fixed = TRUE
+  )
+})
+
+test_that("a Latin-1 byte without a character stays invalid", {
+  # The bytes of the second one are valid UTF-8, but its mark says otherwise.
+  undefined <- c("a\x81.de", "\xc2\x81.de")
+  Encoding(undefined) <- "latin1"
+  expect_identical(registrable_domain(undefined), c(NA_character_, NA))
+  for (host in undefined) {
+    expect_error(
+      registrable_domain(host, invalid = "error"),
+      "Invalid host at position 1: <undecodable bytes>",
+      fixed = TRUE
+    )
+  }
+})
+
 test_that("trunc_for_msg renders undecodable bytes as a fixed stand-in", {
   # nchar()/substr() abort on such a string, and the raw bytes would render
   # differently per locale.

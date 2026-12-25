@@ -323,7 +323,7 @@ Returns a base `data.frame` with one row per input and exactly these columns:
 
 | Column | Type | Meaning |
 |---|---|---|
-| `input` | character | Original input, unchanged |
+| `input` | character | Original input, unchanged; text marked Latin-1 is returned in UTF-8 |
 | `host` | character | Canonical host in `output` form |
 | `subdomain` | character | Labels left of the registrable domain |
 | `domain` | character | Single registrant label immediately left of suffix |

@@ -24,6 +24,7 @@
 * On R 4.1, an address, host or rule that is not valid UTF-8 gets an error that does not quote it (#24).
 * No error quotes an address that may hold a login: a refused `user:password@host`, also as a host or a file path, is not shown (#25).
 * A cache record that names an address with a login counts as damaged (#25).
+* A host marked as Latin-1 text gets the answers of the same host in UTF-8, instead of `NA` (#26).
 
 # pslr 1.2.2
 

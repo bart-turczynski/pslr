@@ -16,7 +16,8 @@ trunc_for_msg <- function(s) {
   # `nchar()` and `substr()` abort on an undecodable string, so a byte sequence
   # that is not valid UTF-8 gets a fixed stand-in. This keeps the message
   # identical whatever the session locale, which the raw bytes would not be.
-  if (!validUTF8(s)) {
+  s <- psl_translate_latin1(s)
+  if (psl_undecodable(s)) {
     return("<undecodable bytes>")
   }
   if (identical(Encoding(s), "bytes")) {
@@ -55,6 +56,25 @@ is_ipv4_literal <- function(x) {
   out
 }
 
+# Text marked Latin-1 as UTF-8. An element with a byte that has no character
+# keeps its mark, which is how psl_undecodable() knows it: its bytes alone can
+# look like valid UTF-8.
+psl_translate_latin1 <- function(x) {
+  latin1 <- which(Encoding(x) == "latin1")
+  if (!length(latin1)) {
+    return(x)
+  }
+  text <- psl_readable_text(x[latin1])
+  known <- !is.na(text)
+  x[latin1[known]] <- enc2utf8(text[known])
+  x
+}
+
+# Does `x`, after psl_translate_latin1(), still hold bytes that are no text?
+psl_undecodable <- function(x) {
+  !is.na(x) & (!validUTF8(x) | Encoding(x) == "latin1")
+}
+
 # Resolve the encoding of caller-supplied hosts to UTF-8 before any matching.
 #
 # R marks a string "unknown" when it is in the session's native encoding. Under
@@ -67,8 +87,11 @@ is_ipv4_literal <- function(x) {
 # Unmarked non-ASCII input is resolved two ways: if the bytes are valid UTF-8,
 # declare that (the overwhelmingly common case, and what a caller reading from a
 # UTF-8 source actually holds); otherwise honor R's contract that "unknown"
-# means native and transcode. ASCII and already-marked strings are untouched.
+# means native and transcode. Text marked Latin-1 is translated, because
+# `validUTF8()` ignores the mark (#26). ASCII and other marked strings are
+# untouched.
 psl_declare_utf8 <- function(x) {
+  x <- psl_translate_latin1(x)
   candidate <- !is.na(x) &
     Encoding(x) == "unknown" &
     grepl("[^\001-\177]", x, useBytes = TRUE)
@@ -166,8 +189,8 @@ psl_canonicalize <- function(domain, invalid = "na") {
   # invalid input, not a programming error: per the input contract they are
   # reported like any other invalid host. They must be withheld from the
   # regex-based checks below, which abort on an undecodable string rather than
-  # returning FALSE. `out$input` keeps the caller's original bytes.
-  undecodable <- !is.na(domain) & !validUTF8(domain)
+  # returning FALSE. `out$input` keeps the caller's original bytes for them.
+  undecodable <- psl_undecodable(domain)
   reportable <- domain
   domain[undecodable] <- NA_character_
 
