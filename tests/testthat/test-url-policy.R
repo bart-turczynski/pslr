@@ -2,53 +2,23 @@
 # redirect tests drive a scripted transport injected through the
 # `pslr.transport` option. Nothing in this file opens a socket.
 
-# One scripted hop. `status` defaults to 200 and `location` adds the header a
-# redirect needs; anything past the end of the script answers 200.
-scripted_step <- function(step) {
-  status <- if (is.null(step$status)) 200L else as.integer(step$status)
-  headers <- psl_empty_headers()
-  if (!is.null(step$location)) {
-    headers <- c(headers, location = step$location)
-  }
-  list(status = status, headers = headers)
-}
-
-# Install an offline transport that answers each request from `script` in turn
-# and records every request it saw.
+# The scripted transport for a chain of hops. `location` adds the header a
+# redirect needs, every hop but a `304` carries a body, and anything past the
+# end of the script answers 200.
 local_scripted_transport <- function(script, .env = parent.frame()) {
-  state <- new.env(parent = emptyenv())
-  state$requests <- list()
-  transport <- function(request) {
-    n <- length(state$requests) + 1L
-    state$requests[[n]] <- request
-    step <- scripted_step(if (n <= length(script)) script[[n]] else list())
-    has_body <- !identical(step$status, 304L)
-    if (has_body) {
-      writeBin(charToRaw("body"), request$destfile)
-    }
-    new_psl_transport_response(
-      status = step$status,
-      headers = step$headers,
-      effective_url = request$url,
-      body_path = if (has_body) request$destfile else NA_character_,
-      bytes_downloaded = if (has_body) 4L else 0L
+  steps <- lapply(script, function(hop) {
+    list(
+      status = hop$status,
+      headers = c(psl_empty_headers(), location = hop$location),
+      body = "body"
     )
-  }
-  withr::local_options(pslr.transport = transport, .local_envir = .env)
-  state
+  })
+  local_fake_transport(steps, then = list(body = "body"), .env = .env)
 }
 
-local_destfile <- function(.env = parent.frame()) {
-  file.path(withr::local_tempdir(.local_envir = .env), "body.part")
-}
-
-# Field names of every request the scripted transport saw.
+# The address of every request the scripted transport saw.
 request_urls <- function(state) {
   vapply(state$requests, \(request) request$url, character(1))
-}
-
-request_header <- function(state, n, field) {
-  psl_response_header(state$requests[[n]], field)
 }
 
 # ---------------------------------------------------------------------------

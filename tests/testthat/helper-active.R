@@ -50,38 +50,56 @@ step_field <- function(step, name, default) {
   if (is.null(value)) default else value
 }
 
+# Put the body of one scripted response at `destfile`, and say whether there is
+# one. A `304` never has one, as with the real transport.
+stage_step_body <- function(step, status, destfile) {
+  if (identical(status, 304L)) {
+    return(FALSE)
+  }
+  if ("body" %in% names(step)) {
+    if (!is.null(step$body)) {
+      writeLines(step$body, destfile)
+    }
+    return(!is.null(step$body))
+  }
+  if (!identical(status, 200L)) {
+    return(FALSE)
+  }
+  src <- step_field(step, "path", bundled_dat_path())
+  if (!file.copy(src, destfile, overwrite = TRUE)) {
+    stop("fake transport could not stage its fixture", call. = FALSE)
+  }
+  TRUE
+}
+
 # Install a scripted offline transport for the calling test.
 #
-# Each element of `steps` answers one request in order; anything past the end
-# repeats the last step, and an empty script answers every request with HTTP 200
-# carrying the bundled list. A step is a list with any of `status`, `headers`,
-# and `path` (a local file whose bytes become the response body). Only a `200`
-# carries a body, which is also what the real transport does with a `304`.
+# Each element of `steps` answers one request in order. Anything past the end
+# gets `then`, which is the last step unless a test says otherwise, and an empty
+# script answers every request with HTTP 200 carrying the bundled list. A step
+# is a list with any of `status`, `headers`, and one of `path` (a local file
+# whose bytes become the body of a `200`) or `body` (the lines of the body,
+# whatever the status; `NULL` for a `200` without one).
 #
 # Returns the recording environment, so a test can assert the exact number of
 # requests -- zero for a courtesy skip, one for a conditional check, two for a
 # `304` repair -- and inspect the headers that were actually sent.
-local_fake_transport <- function(steps = list(), .env = parent.frame()) {
+local_fake_transport <- function(
+  steps = list(),
+  ...,
+  then = if (length(steps)) steps[[length(steps)]] else list(),
+  .env = parent.frame()
+) {
+  psl_check_empty_dots(...)
+  force(then)
   state <- new.env(parent = emptyenv())
   state$requests <- list()
   transport <- function(request) {
     n <- length(state$requests) + 1L
     state$requests[[n]] <- request
-    step <- if (n <= length(steps)) {
-      steps[[n]]
-    } else if (length(steps)) {
-      steps[[length(steps)]]
-    } else {
-      list()
-    }
+    step <- if (n <= length(steps)) steps[[n]] else then
     status <- as.integer(step_field(step, "status", 200L))
-    has_body <- identical(status, 200L)
-    if (has_body) {
-      src <- step_field(step, "path", bundled_dat_path())
-      if (!file.copy(src, request$destfile, overwrite = TRUE)) {
-        stop("fake transport could not stage its fixture", call. = FALSE)
-      }
-    }
+    has_body <- stage_step_body(step, status, request$destfile)
     new_psl_transport_response(
       status = status,
       headers = step_field(step, "headers", psl_empty_headers()),
@@ -102,6 +120,16 @@ request_count <- function(state) length(state$requests)
 
 # Headers actually sent with request `n`, as a named character vector.
 request_headers <- function(state, n = 1L) state$requests[[n]]$headers
+
+# One header of request `n`, or `NA` when it was not sent.
+request_header <- function(state, n, field) {
+  psl_response_header(state$requests[[n]], field)
+}
+
+# Where one test may stage a response body.
+local_destfile <- function(.env = parent.frame()) {
+  file.path(withr::local_tempdir(.local_envir = .env), "body.part")
+}
 
 # Leave a cache as pslr 1.1.1 and earlier wrote it: a content-addressed
 # `psl-<hex>.dat` plus the `current.rds` commit marker naming it. Returns both

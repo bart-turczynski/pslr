@@ -36,50 +36,10 @@ verify_known <- function(known = character()) {
   }
 }
 
-# Install an offline transport answering each request from `steps` in turn and
-# recording every request it saw. A step is a list with any of `status`,
-# `headers`, `body` (character lines), and `effective_url`; anything past the
-# end of the script answers 200 with a valid list.
+# The scripted transport, answering anything past the end of the script with a
+# valid list.
 local_machine_transport <- function(steps = list(), .env = parent.frame()) {
-  state <- new.env(parent = emptyenv())
-  state$requests <- list()
-  transport <- function(request) {
-    n <- length(state$requests) + 1L
-    state$requests[[n]] <- request
-    step <- if (n <= length(steps)) steps[[n]] else list(body = machine_list())
-    status <- if (is.null(step$status)) 200L else as.integer(step$status)
-    has_body <- !identical(status, 304L) && !is.null(step$body)
-    if (has_body) {
-      writeLines(step$body, request$destfile)
-    }
-    new_psl_transport_response(
-      status = status,
-      headers = if (is.null(step$headers)) {
-        psl_empty_headers()
-      } else {
-        step$headers
-      },
-      effective_url = request$url,
-      body_path = if (has_body) request$destfile else NA_character_,
-      bytes_downloaded = if (has_body) {
-        as.integer(file.size(request$destfile))
-      } else {
-        0L
-      }
-    )
-  }
-  withr::local_options(pslr.transport = transport, .local_envir = .env)
-  state
-}
-
-machine_destfile <- function(.env = parent.frame()) {
-  file.path(withr::local_tempdir(.local_envir = .env), "body.part")
-}
-
-request_count <- function(state) length(state$requests)
-
-machine_request_header <- function(state, n, field) {
-  psl_response_header(state$requests[[n]], field)
+  local_fake_transport(steps, then = list(body = machine_list()), .env = .env)
 }
 
 # A stored source state for `machine_url`. Defaults describe a source last
@@ -110,7 +70,7 @@ test_that("a verified snapshot inside the courtesy window makes no request", {
   state <- machine_state()
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -130,7 +90,7 @@ test_that("a skip reports no HTTP status, no body, and no validator", {
   state <- machine_state()
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -145,7 +105,7 @@ test_that("the courtesy window never covers a snapshot that does not verify", {
   state <- machine_state()
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known()
@@ -159,14 +119,14 @@ test_that("force bypasses the courtesy window but still sends a validator", {
   state <- machine_state()
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     force = TRUE,
     verify = verify_known(state$checksum)
   )
   expect_equal(request_count(transport), 1L)
-  expect_equal(machine_request_header(transport, 1L, "if-none-match"), "\"v1\"")
+  expect_equal(request_header(transport, 1L, "if-none-match"), "\"v1\"")
   expect_equal(plan$outcome, "not_modified")
   expect_equal(plan$validator, "etag")
 })
@@ -175,7 +135,7 @@ test_that("a source that was never seen goes straight to a request", {
   transport <- local_machine_transport()
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     now = machine_now(),
     verify = verify_known()
   )
@@ -193,14 +153,14 @@ test_that("an unconditional GET goes out when no validator is stored", {
   state <- machine_state(etag = NA_character_, next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
   )
-  expect_true(is.na(machine_request_header(transport, 1L, "if-none-match")))
+  expect_true(is.na(request_header(transport, 1L, "if-none-match")))
   expect_true(
-    is.na(machine_request_header(transport, 1L, "if-modified-since"))
+    is.na(request_header(transport, 1L, "if-modified-since"))
   )
   expect_equal(plan$validator, "none")
 })
@@ -214,13 +174,13 @@ test_that("Last-Modified is used when no usable ETag is stored", {
   )
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
   )
   expect_equal(
-    machine_request_header(transport, 1L, "if-modified-since"),
+    request_header(transport, 1L, "if-modified-since"),
     "Mon, 29 Jun 2026 00:00:00 GMT"
   )
   expect_equal(plan$validator, "last_modified")
@@ -233,13 +193,13 @@ test_that("a redirect that invalidates the validator scope drops it", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
   )
   expect_equal(request_count(transport), 2L)
-  expect_true(is.na(machine_request_header(transport, 2L, "if-none-match")))
+  expect_true(is.na(request_header(transport, 2L, "if-none-match")))
   expect_equal(plan$validator, "none")
   expect_equal(plan$effective_url, "https://example.test/moved/list.dat")
   expect_equal(plan$state$validator_url, "https://example.test/moved/list.dat")
@@ -255,7 +215,7 @@ test_that("a 304 over verified bytes advances only checked_at", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -278,7 +238,7 @@ test_that("a 304 accepts a rotated validator", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -296,7 +256,7 @@ test_that("a 304 sets next_check_at from server freshness", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -310,7 +270,7 @@ test_that("a 304 to a request that carried no validator is refused", {
   expect_error(
     psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       state = state,
       now = machine_now(),
       verify = verify_known(state$checksum)
@@ -328,14 +288,14 @@ test_that("a 304 over unusable bytes makes exactly one repair request", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known()
   )
   expect_equal(request_count(transport), 2L)
   expect_equal(plan$requests, 2L)
-  expect_true(is.na(machine_request_header(transport, 2L, "if-none-match")))
+  expect_true(is.na(request_header(transport, 2L, "if-none-match")))
   expect_equal(plan$validator, "none")
 })
 
@@ -348,7 +308,7 @@ test_that("repaired bytes are republished even when the checksum matches", {
   state <- machine_state(checksum = machine_checksum(lines), next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known()
@@ -367,7 +327,7 @@ test_that("a repair download of different bytes is an update", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known()
@@ -388,7 +348,7 @@ test_that("a failed repair GET preserves every prior freshness field", {
   failure <- tryCatch(
     psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       state = state,
       now = now,
       verify = verify_known()
@@ -416,7 +376,7 @@ test_that("a 304 answering the unconditional repair GET is refused", {
   expect_error(
     psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       state = state,
       now = machine_now(),
       verify = verify_known()
@@ -438,7 +398,7 @@ test_that("a 200 with the same checksum creates no snapshot", {
   state <- machine_state(checksum = machine_checksum(lines), next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -459,7 +419,7 @@ test_that("a 200 with a different checksum requires a new snapshot", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -478,7 +438,7 @@ test_that("a 200 reports the status, byte count, and validator sent", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -495,7 +455,7 @@ test_that("a 200 reports the status, byte count, and validator sent", {
 test_that("a 200 carrying an invalid list is refused with state intact", {
   local_machine_transport(list(list(body = c("// nonsense", "com"))))
   state <- machine_state(next_check_at = NA)
-  destfile <- machine_destfile()
+  destfile <- local_destfile()
   now <- machine_now()
   failure <- tryCatch(
     psl_refresh_transition(
@@ -523,7 +483,7 @@ test_that("a validation failure never quotes the response body", {
   failure <- tryCatch(
     psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       state = state,
       now = machine_now(),
       verify = verify_known(state$checksum)
@@ -542,7 +502,7 @@ test_that("a 200 with no body at all is refused", {
   expect_error(
     psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       state = state,
       now = machine_now(),
       verify = verify_known(state$checksum)
@@ -555,7 +515,7 @@ test_that("a body over the ceiling is refused before it is parsed", {
   withr::local_options(pslr.max_bytes = 16L)
   local_machine_transport(list(list(body = machine_list())))
   state <- machine_state(next_check_at = NA)
-  destfile <- machine_destfile()
+  destfile <- local_destfile()
   expect_error(
     psl_refresh_transition(
       machine_url,
@@ -576,7 +536,7 @@ test_that("an HTTP failure preserves state and records a coarse attempt", {
   failure <- tryCatch(
     psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       state = state,
       now = now,
       verify = verify_known(state$checksum)
@@ -620,7 +580,7 @@ test_that("a rejected URL never reaches the transport", {
   expect_error(
     psl_refresh_transition(
       "http://example.test/list.dat",
-      machine_destfile(),
+      local_destfile(),
       now = machine_now(),
       verify = verify_known()
     ),
@@ -634,7 +594,7 @@ test_that("`force` must be a single flag", {
   expect_error(
     psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       now = machine_now(),
       force = NA,
       verify = verify_known()
@@ -648,7 +608,7 @@ test_that("a misspelled optional argument is rejected", {
   expect_error(
     psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       forse = TRUE,
       now = machine_now()
     ),
@@ -668,7 +628,7 @@ test_that("a 304 rotates to an obs-text ETag and sends it back as issued", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -677,7 +637,7 @@ test_that("a 304 rotates to an obs-text ETag and sends it back as issued", {
 
   psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = do.call(machine_state, plan$state),
     now = machine_now(),
     force = TRUE,
@@ -685,7 +645,7 @@ test_that("a 304 rotates to an obs-text ETag and sends it back as issued", {
   )
   expect_equal(request_count(transport), 2L)
   expect_identical(
-    charToRaw(machine_request_header(transport, 2L, "if-none-match")),
+    charToRaw(request_header(transport, 2L, "if-none-match")),
     charToRaw("\"v\xff\"")
   )
 })
@@ -706,7 +666,7 @@ test_that("a 200 with an unusable ETag stores no ETag from the old body", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -717,18 +677,18 @@ test_that("a 200 with an unusable ETag stores no ETag from the old body", {
 
   psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = do.call(machine_state, plan$state),
     now = machine_now(),
     force = TRUE,
     verify = verify_known(plan$state$checksum)
   )
   expect_equal(
-    machine_request_header(transport, 2L, "if-modified-since"),
+    request_header(transport, 2L, "if-modified-since"),
     stamp
   )
   expect_equal(
-    machine_request_header(transport, 2L, "if-none-match"),
+    request_header(transport, 2L, "if-none-match"),
     NA_character_
   )
 })
@@ -746,7 +706,7 @@ test_that("an obs-text ETag on a 200 goes back byte for byte", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -755,14 +715,14 @@ test_that("an obs-text ETag on a 200 goes back byte for byte", {
 
   psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = do.call(machine_state, plan$state),
     now = machine_now(),
     force = TRUE,
     verify = verify_known(plan$state$checksum)
   )
   expect_identical(
-    charToRaw(machine_request_header(transport, 2L, "if-none-match")),
+    charToRaw(request_header(transport, 2L, "if-none-match")),
     charToRaw(etag)
   )
 })
@@ -774,7 +734,7 @@ test_that("a 200 with unchanged bytes keeps the stored validator", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -807,7 +767,7 @@ test_that("a 304 never takes a Last-Modified that is not ASCII", {
   for (n in 1:3) {
     plan <- psl_refresh_transition(
       machine_url,
-      machine_destfile(),
+      local_destfile(),
       state = state,
       now = machine_now(),
       force = TRUE,
@@ -817,7 +777,7 @@ test_that("a 304 never takes a Last-Modified that is not ASCII", {
     state <- do.call(machine_state, plan$state)
   }
   expect_equal(
-    machine_request_header(transport, 3L, "if-modified-since"),
+    request_header(transport, 3L, "if-modified-since"),
     stamp
   )
 })
@@ -834,7 +794,7 @@ test_that("a 304 with repeated ETag headers keeps the stored one", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
@@ -855,21 +815,21 @@ test_that("a latin1-marked ETag goes back as its own bytes", {
   state <- machine_state(next_check_at = NA)
   plan <- psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = state,
     now = machine_now(),
     verify = verify_known(state$checksum)
   )
   psl_refresh_transition(
     machine_url,
-    machine_destfile(),
+    local_destfile(),
     state = do.call(machine_state, plan$state),
     now = machine_now(),
     force = TRUE,
     verify = verify_known(plan$state$checksum)
   )
   expect_identical(
-    charToRaw(machine_request_header(transport, 2L, "if-none-match")),
+    charToRaw(request_header(transport, 2L, "if-none-match")),
     as.raw(c(0x22, 0x63, 0x61, 0x66, 0xe9, 0x22))
   )
 })
