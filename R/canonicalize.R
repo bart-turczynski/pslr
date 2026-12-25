@@ -66,7 +66,7 @@ psl_translate_latin1 <- function(x) {
   }
   text <- psl_readable_text(x[latin1])
   known <- !is.na(text)
-  x[latin1[known]] <- enc2utf8(text[known])
+  x[latin1[known]] <- text[known]
   x
 }
 
@@ -110,7 +110,7 @@ psl_declare_utf8 <- function(x) {
   if (any(from_native)) {
     # Not enc2utf8(): R 4.1 writes a byte it cannot translate as "<ff>", and
     # every R does in a C session, which makes invalid text look valid.
-    translated <- iconv(x[from_native], from = "", to = "UTF-8")
+    translated <- psl_native_to_utf8(x[from_native])
     failed <- is.na(translated)
     translated[failed] <- x[from_native][failed]
     x[from_native] <- translated

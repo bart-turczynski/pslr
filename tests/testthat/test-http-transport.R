@@ -354,6 +354,14 @@ test_that("a libcurl message holding invalid UTF-8 still gets a token", {
   expect_equal(psl_curl_reason("\xff\xfe\xfd"), "transport")
 })
 
+test_that("a libcurl message with a stray byte gets its token in a C session", {
+  # Windows stops on byte 80 there, and reads \xa7 as a quote, which hid the
+  # words up to the next one (#27).
+  withr::local_locale(c(LC_CTYPE = "C"))
+  expect_equal(psl_curl_reason("\x80 Could not resolve host: a"), "dns")
+  expect_equal(psl_curl_reason("\xa7 SSL certificate problem \xa7"), "tls")
+})
+
 test_that("a host name quoted in a libcurl message does not pick the reason", {
   # The host can come from a redirect target, so a name holding "filesize",
   # "timeout" or "ssl" must not turn a DNS or connect failure into a limit,

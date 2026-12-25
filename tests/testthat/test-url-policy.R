@@ -229,6 +229,56 @@ test_that("a stray byte is a policy error in a C session too", {
   expect_identical(charToRaw(psl_normalize_source_url(utf8)), charToRaw(utf8))
 })
 
+test_that("no stray byte turns an address into another one (#27)", {
+  # Windows drops the top bit of such a byte in a C session.
+  urls <- vapply(
+    0x80:0xff,
+    \(byte) rawToChar(c(charToRaw("https://e.com/"), as.raw(byte))),
+    character(1)
+  )
+  check <- function() {
+    expect_identical(psl_readable_text(urls), rep(NA_character_, 128L))
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})
+
+test_that("readable text is marked UTF-8, whatever its mark was (#27)", {
+  text <- "https://e.com/\u00f1"
+  unmarked <- "https://e.com/\xc3\xb1"
+  latin1 <- "https://e.com/\xf1"
+  Encoding(latin1) <- "latin1"
+  bytes <- unmarked
+  Encoding(bytes) <- "bytes"
+  check <- function() {
+    readable <- psl_readable_text(c(
+      a = "a.com",
+      b = unmarked,
+      c = latin1,
+      d = bytes,
+      e = text,
+      f = NA
+    ))
+    expect_named(readable, letters[1:6])
+    readable <- unname(readable)
+    expect_identical(readable, c("a.com", rep(text, 4L), NA))
+    expect_identical(
+      Encoding(readable),
+      c("unknown", rep("UTF-8", 4L), "unknown")
+    )
+    # The cache folder of an address does not depend on the mark: enc2utf8()
+    # changes unmarked UTF-8 in a C session.
+    expect_identical(
+      psl_source_stream_name(psl_normalize_source_url(unmarked)),
+      psl_source_stream_name(psl_normalize_source_url(text))
+    )
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})
+
 test_that("Latin-1 bytes that have no character are not text", {
   local_utf8_ctype()
   for (byte in 0x80:0xff) {

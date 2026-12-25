@@ -394,7 +394,9 @@ psl_curl_reason <- function(message, class = character()) {
   if (length(hit)) {
     return(hit[[1L]])
   }
-  message <- iconv(message, to = "ASCII", sub = "byte")
+  # Read as Latin-1, not in the session's encoding, which on Windows can drop
+  # the top bit of a byte or stop on it (#27).
+  message <- iconv(message, from = "latin1", to = "ASCII", sub = "byte")
   message <- psl_curl_strip_hosts(psl_ascii_lower(message))
   patterns <- c(
     limit = "file ?size|maximum file size",
