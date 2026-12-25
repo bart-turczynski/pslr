@@ -64,10 +64,10 @@ locales:
 locale_assertions:
   - Rscript scripts/check-locale-legs.R "$FLEET_RCHECK_DIR"
 
-# The leg the assertion follows, here and in t2-locale: a second, lighter
-# check under the same locale as the gate's own check, C.UTF-8 (no
-# --as-cran, --ignore-vignettes, no NOTE policy), existing so the locale
-# assertion has a leg to follow. The former CI never ran a C leg, and under
+# The leg the assertion follows, here and in t2-locale. The gate's own check
+# runs under this locale, C.UTF-8, so here the leg is that check and none runs
+# again; t2-locale runs one of its own, lighter (no --as-cran,
+# --ignore-vignettes, no NOTE policy). The former CI never ran a C leg, and under
 # LC_ALL=C the session charset is ASCII: R cannot translate test-diff.R's
 # UTF-8 literals (BÜCHER), so two of its tests fail, and R CMD check warns
 # that it cannot switch to en_US.UTF-8 to parse the package's UTF-8 sources.
