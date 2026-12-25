@@ -94,7 +94,7 @@ name_like <- function(out, domain) {
   out
 }
 
-# Refuse an `engine` argument that is not one, for every function that takes one.
+# Refuse an `engine` argument that is not one, for every function that has it.
 psl_check_engine <- function(engine) {
   if (!inherits(engine, "psl_engine")) {
     stop(

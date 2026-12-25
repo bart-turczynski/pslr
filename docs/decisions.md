@@ -175,7 +175,7 @@ fast. Multiple simultaneously active lists is a real but deferred need.
 swap, so an interrupt or failed activation never exposes a half-built matcher.
 Independent engines do not mutate that slot and each owns its own cache. `rurl`
 uses explicit engine ownership rather than global switching for per-request
-behavior. Ref: `R/matcher.R:16`, `:152`, `:170`, `:267`.
+behavior. Ref: `R/matcher.R:16`, `:126`, `:144`, `:203`.
 Status: **accepted; expanded in v1.1.**
 
 ---
@@ -201,7 +201,7 @@ true hit, ~2×). `options(pslr.cache = FALSE)` disables it entirely.
 derivation path. A batch larger than capacity is matched but not cached and no
 longer evicts an existing warm set. Full flush was chosen over LRU for
 simplicity and predictable memory. Ref: `R/cache.R:48`, `:55`, `:147`;
-`R/matcher.R:501`.
+`R/matcher.R:429`.
 
 ---
 

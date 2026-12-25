@@ -312,7 +312,7 @@ test_that("a cache that selects another list is not what to activate", {
   custom <- advice("https://lists.example/psl.dat")
   expect_match(
     custom,
-    "psl_refresh(activate = TRUE) with the address of that source",
+    "psl_refresh(activate = TRUE) with the address of its source",
     fixed = TRUE
   )
   expect_no_match(custom, "psl_use", fixed = TRUE)

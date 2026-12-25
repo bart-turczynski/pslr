@@ -380,6 +380,15 @@ test_that("psl_diff() rejects a rule kind its canonical text contradicts", {
 test_that("psl_diff() rejects rule text that cannot be canonicalized", {
   table <- transform(psl_rules()[1L, ], canonical_rule = "exa mple.com")
   expect_error(psl_diff(table, "bundled"), "could not be canonicalized")
+  # Bytes that are not valid UTF-8 are named by their row like any other.
+  table <- transform(
+    psl_rules()[1:2, ],
+    canonical_rule = c("com", "caf\xe9.com")
+  )
+  message <- suppressWarnings(
+    tryCatch(psl_diff(table, "bundled"), error = conditionMessage)
+  )
+  expect_true(grepl("row 2 has rule", message, fixed = TRUE, useBytes = TRUE))
 })
 
 test_that("psl_diff() rejects the rule spellings the parser rejects", {

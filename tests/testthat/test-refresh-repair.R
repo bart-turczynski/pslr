@@ -201,7 +201,9 @@ test_that("a cached list this version cannot parse is a classed error", {
   # An older pslr accepted a rule that this one refuses.
   local_pslr_clean()
   path <- write_test_list("!com")
-  local_mocked_bindings(psl_accept_body = \(...) NULL)
+  local_mocked_bindings(psl_accept_body = function(response, ...) {
+    list(checksum = psl_source_checksum(response$body_path), rules = NULL)
+  })
   local_fake_transport(list(list(path = path)))
   psl_refresh(repair_url)
   before <- psl_version()

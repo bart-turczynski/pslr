@@ -684,6 +684,17 @@ psl_status_days <- function(days) {
   sprintf("%.1f days", days)
 }
 
+# The refresh to advise for a list from this source. A bare call asks the
+# official address, so for any other one the address has to be given.
+psl_refresh_advice <- function(request_url, activate = FALSE) {
+  call <- if (activate) "psl_refresh(activate = TRUE)" else "psl_refresh()"
+  if (identical(request_url, psl_official_url)) {
+    call
+  } else {
+    paste(call, "with the address of its source")
+  }
+}
+
 psl_status_detail <- function(x) {
   switch(
     x$state,
@@ -695,18 +706,23 @@ psl_status_detail <- function(x) {
     ),
     update_available = paste(
       "The last successful check found a newer list at this source.",
-      "Run psl_refresh(activate = TRUE) to fetch and use them."
+      "Run",
+      psl_refresh_advice(x$request_url, activate = TRUE),
+      "to fetch and use them."
     ),
     never_checked = paste(
       "No successful check has confirmed these bytes against the source.",
-      "Run psl_refresh() to check."
+      "Run",
+      psl_refresh_advice(x$request_url),
+      "to check."
     ),
     check_due = sprintf(
       paste(
         "The source last confirmed this list %s ago and the reminder",
-        "interval has since elapsed. Run psl_refresh() to check again."
+        "interval has since elapsed. Run %s to check again."
       ),
-      psl_status_days(x$check_age_days)
+      psl_status_days(x$check_age_days),
+      psl_refresh_advice(x$request_url)
     ),
     confirmed_current = sprintf(
       "The source confirmed this list %s ago.",

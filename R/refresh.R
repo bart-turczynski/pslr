@@ -139,39 +139,25 @@ psl_record_failed_attempt <- function(request_url, state, cnd, now) {
   invisible(NULL)
 }
 
-# Where the bytes for this plan's snapshot can be read right now: freshly
-# downloaded and validated bytes when the response carried a body, and the
-# already-published snapshot otherwise (a skip or a `304`).
-psl_plan_bytes_path <- function(plan) {
-  if (!is.na(plan$path)) plan$path else psl_snapshot_bytes_path(plan$checksum)
-}
-
 # Build the COMPLETE candidate engine for a plan, before anything is committed.
 # Everything that can fail -- reading, parsing, validating, and compiling the
 # matcher -- happens here, so the post-commit activation is a single assignment
-# that cannot fail. The first download of the bytes is what their descriptor
-# says, or this one when the commit is about to write that descriptor.
+# that cannot fail. Accepting a download already parsed it. A skip or a `304`
+# parsed nothing yet, so the stored list is read.
 psl_refresh_engine <- function(plan) {
-  path <- psl_plan_bytes_path(plan)
-  # Accepting a response already parsed these exact bytes. A skip or a `304`
-  # parsed nothing yet.
-  rules <- if (is.null(plan$rules)) {
-    psl_load_source(path, "cache")
-  } else {
-    plan$rules
-  }
-  known <- psl_kept_descriptor(plan$checksum, path)
-  new_psl_engine(psl_cached_list(
-    rules,
-    plan$checksum,
-    size = as.integer(file.size(path)),
-    first_retrieved_at = if (is.null(known)) {
-      plan$descriptor$first_retrieved_at
+  new_psl_engine(
+    if (is.null(plan$rules)) {
+      psl_stored_list(plan$checksum, plan$request_url)
     } else {
-      known$first_retrieved_at
-    },
-    request_url = plan$request_url
-  ))
+      psl_cached_list(
+        plan$rules,
+        plan$checksum,
+        size = as.integer(file.size(plan$path)),
+        first_retrieved_at = plan$descriptor$first_retrieved_at,
+        request_url = plan$request_url
+      )
+    }
+  )
 }
 
 # The same, with a list that cannot be read or parsed as a classed error. Fresh
@@ -233,8 +219,9 @@ psl_commit_plan_classed <- function(request_url, plan) {
   )
 }
 
-# Turn a committed plan into the single public success value.
-psl_refresh_result_of <- function(plan, activated) {
+# Turn a committed plan into the single public success value. `snapshot` is the
+# descriptor of the list as published.
+psl_refresh_result_of <- function(plan, activated, snapshot) {
   new_psl_refresh_result(
     outcome = plan$outcome,
     request_url = plan$request_url,
@@ -246,7 +233,7 @@ psl_refresh_result_of <- function(plan, activated) {
     activated = activated,
     validator = plan$validator,
     bytes_downloaded = plan$bytes_downloaded,
-    snapshot = psl_read_snapshot_descriptor(plan$checksum)
+    snapshot = snapshot
   )
 }
 
@@ -265,10 +252,16 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
   )
   engine <- if (activate) psl_refresh_engine_classed(plan) else NULL
   psl_commit_plan_classed(request_url, plan)
+  published <- psl_read_snapshot_descriptor(plan$checksum)
   if (!is.null(engine)) {
+    # The commit keeps the descriptor of a list that was downloaded before, by
+    # this or another process, so only now is the first download known.
+    if (!is.null(published)) {
+      engine$snapshot$meta$retrieved_at <- published$first_retrieved_at
+    }
     psl_activate_engine(engine)
   }
-  psl_refresh_result_of(plan, activate)
+  psl_refresh_result_of(plan, activate, published)
 }
 
 # Everything that happens while the source lock is held.

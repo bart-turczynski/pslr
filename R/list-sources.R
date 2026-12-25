@@ -144,6 +144,27 @@ psl_cached_list <- function(
   new_psl_snapshot(rules, meta, request_url = request_url)
 }
 
+# A published list, read from the cache. The caller found it intact, but another
+# process can prune or replace it since, so what is read here is checked here.
+psl_stored_list <- function(checksum, request_url) {
+  path <- psl_snapshot_bytes_path(checksum)
+  descriptor <- psl_read_snapshot_descriptor(checksum)
+  if (is.null(descriptor)) {
+    psl_cache_corrupt("snapshot metadata is unreadable")
+  }
+  rules <- psl_load_source(path, "cache")
+  if (!psl_verify_checksum(path, checksum)) {
+    psl_cache_corrupt("checksum mismatch")
+  }
+  psl_cached_list(
+    rules,
+    checksum,
+    size = descriptor$size,
+    first_retrieved_at = descriptor$first_retrieved_at,
+    request_url = request_url
+  )
+}
+
 # Build the snapshot the current cache selection names. Returns NULL when no
 # selection exists; a selection that exists but does not resolve is corruption
 # and is reported with remediation rather than skipped. Pure: reads local state
@@ -167,14 +188,7 @@ psl_selected_cache_snapshot <- function() {
       "snapshot metadata is unreadable"
     ))
   }
-  descriptor <- psl_read_snapshot_descriptor(checksum)
-  psl_cached_list(
-    psl_load_source(psl_snapshot_bytes_path(checksum), "cache"),
-    checksum,
-    size = descriptor$size,
-    first_retrieved_at = descriptor$first_retrieved_at,
-    request_url = selection$request_url
-  )
+  psl_stored_list(checksum, selection$request_url)
 }
 
 # The snapshot `psl_use("cache")` resolves to: the one the cache selection

@@ -26,9 +26,13 @@ psl_marker_like_re <- "^//[[:space:]]*==="
 psl_rule_markers <- c(normal = "", wildcard = "*.", exception = "!")
 
 # Rule text without the marker of its kind, and the reverse. Vectorized; the
-# text must carry the marker that `kind` names.
+# text must carry the marker that `kind` names. A normal rule has none and is
+# not touched, because `substring()` stops on text that is not valid UTF-8.
 psl_strip_marker <- function(rule, kind) {
-  substring(rule, nchar(psl_rule_markers[kind]) + 1L)
+  marked <- kind != "normal"
+  width <- nchar(psl_rule_markers[kind[marked]])
+  rule[marked] <- substring(rule[marked], width + 1L)
+  rule
 }
 
 psl_add_marker <- function(key, kind) {

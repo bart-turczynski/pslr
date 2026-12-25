@@ -48,7 +48,7 @@ query.R            public API: engine selection, option policy, shaping, framing
 ```
 
 Provenance and lifecycle sit alongside: `metadata.R` (`psl_version`,
-`psl_rules`), `list-sources.R` (the snapshots of the bundled, cached and file
+`psl_identity`, `psl_rules`), `list-sources.R` (the snapshots of the bundled, cached and file
 lists), `refresh.R` (`psl_refresh`, `psl_use`, the only network path),
 `status.R` / `reminder.R` / `snapshots.R` / `prune.R` (the offline freshness
 subsystem), `parser.R` (PSL-format parsing), `duplicates.R` (duplicate/conflict
@@ -56,7 +56,7 @@ policy).
 
 ## Public API surface
 
-Fifteen exports (see `NAMESPACE`):
+Sixteen exports (see `NAMESPACE`):
 
 | Function | Defined at | Purpose |
 |---|---|---|
@@ -66,11 +66,12 @@ Fifteen exports (see `NAMESPACE`):
 | `suffix_extract()` | `R/query.R:392` | data.frame splitting subdomain/domain/suffix |
 | `public_suffix_rule()` | `R/query.R:466` | data.frame of the prevailing rule per host |
 | `psl_engine()` | `R/matcher.R:203` | construct an isolated bundled/path engine |
-| `psl_use()` | `R/refresh.R:459` | switch default list (bundled/cache/path) |
-| `psl_refresh()` | `R/refresh.R:392` | conditional revalidate + validate + publish |
+| `psl_use()` | `R/refresh.R:452` | switch default list (bundled/cache/path) |
+| `psl_refresh()` | `R/refresh.R:385` | conditional revalidate + validate + publish |
 | `psl_status()` | `R/status.R:632` | offline freshness claim for one snapshot |
 | `psl_reminder()` | `R/reminder.R:166` | opt-in offline attach-time reminder preference |
 | `psl_snapshots()` | `R/snapshots.R:427` | offline inventory of locally resolvable snapshots |
+| `psl_diff()` | `R/diff.R:387` | rules added, removed or changed between two local lists |
 | `psl_cache_prune()` | `R/prune.R:425` | remove unreferenced on-disk cache snapshots |
 | `psl_version()` | `R/metadata.R:74` | one-row data.frame: identity of the default list |
 | `psl_identity()` | `R/metadata.R:107` | checksum of one engine's list, cheap enough to ask on every call |
@@ -120,12 +121,13 @@ whole input vector). A non-character `domain` always aborts.
 
 Turns PSL `.dat` text into a validated, canonicalized rule table. Structural
 parse + grammar validation + per-rule canonicalization only — no duplicate
-policy (that is `duplicates.R`), no size/network limits (that is `refresh.R`).
-`parse_psl_lines()` (`R/parser.R:265`) → data.frame with `line, raw, section,
+policy (that is `duplicates.R`), no size or network limits (those are
+`list-sources.R` and `refresh.R`).
+`parse_psl_lines()` (`R/parser.R:269`) → data.frame with `line, raw, section,
 kind, canonical_rule, canonical_key, labels`; `read_psl_file()`
-(`R/parser.R:342`) reads a UTF-8 file into it. Errors raise a structured
+(`R/parser.R:346`) reads a UTF-8 file into it. Errors raise a structured
 `pslr_parse_error` carrying the offending source line
-(`psl_parse_abort()`, `R/parser.R:40`). The structural markers `*` and `!` are
+(`psl_parse_abort()`, `R/parser.R:44`). The structural markers `*` and `!` are
 parsed as structure and **never** passed to the normalizer.
 
 ### `R/duplicates.R` — duplicate / conflict policy
@@ -167,7 +169,7 @@ each cache belongs to exactly one engine and matcher. Because `unknown`,
 `output`, and terminal-dot restoration are applied *after* retrieval, they are
 deliberately **not** in the key — the cache can never change a result. The store
 is columnar: a key→index env plus six parallel integer vectors sharing the
-`psl_cache_cols` schema (`R/cache.R:55`). Strings are reconstructed from the
+`psl_cache_cols` schema (`R/cache.R:56`). Strings are reconstructed from the
 cached depths, offsets, and enum codes. Default bound is 200,000 entries
 (`R/cache.R:48`); eviction is a documented **full flush** when an ordinary
 store would exceed capacity. A batch larger than capacity is matched but not
@@ -207,7 +209,7 @@ file. They read and build, and activate nothing, so `psl_diff()` and
 
 The only network access in the package, and only on an explicit `psl_refresh()`.
 
-- `psl_refresh(url, ..., activate, force)` (`R/refresh.R:392`) resolves the
+- `psl_refresh(url, ..., activate, force)` (`R/refresh.R:385`) resolves the
   URL policy, takes the source lock, runs the state machine, publishes, and
   optionally activates. `...` sits before the two flags so both are named-only.
 - **Transport seam**: `R/http-transport.R` owns the `curl` request, the
@@ -222,7 +224,7 @@ The only network access in the package, and only on an explicit `psl_refresh()`.
 - Config seams via options: `pslr.max_bytes` (default 16 MiB), `pslr.cache_dir`
   (default `tools::R_user_dir("pslr", "cache")`), `pslr.config_dir`,
   `pslr.transport`.
-- `psl_use(source, path)` (`R/refresh.R:459`) switches the default engine to
+- `psl_use(source, path)` (`R/refresh.R:452`) switches the default engine to
   bundled / cache / a custom path, validating before it changes any session
   state. Independent engines are unaffected.
 

@@ -340,6 +340,27 @@ test_that("a refresh parses each list at most once", {
   expect_identical(parses(), c(skipped_recently = 0L))
 })
 
+test_that("the rules in use are those of the list that is saved", {
+  local_pslr_clean()
+  local_clock()
+  transport <- local_fake_transport(list(list(
+    path = write_test_list(c("com", "first.example"))
+  )))
+  before <- psl_version()
+  # The staged file changes after it was parsed.
+  expect_error(
+    withCallingHandlers(
+      psl_refresh(refresh_url, activate = TRUE),
+      warning = function(w) {
+        write_test_list("second.example", transport$requests[[1L]]$destfile)
+        invokeRestart("muffleWarning")
+      }
+    ),
+    class = "pslr_refresh_publication_error"
+  )
+  expect_identical(psl_version(), before)
+})
+
 test_that("exact same-section duplicates warn once and are deduplicated", {
   local_pslr_clean()
   local_clock()

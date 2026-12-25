@@ -129,7 +129,9 @@ new_psl_refresh_plan <- function(
 # documented size ceiling, and parse as a complete PSL under the runtime
 # normalizer; anything else is a refusal BEFORE the bytes are referenced, and
 # the staged file is removed on the way out. Returns the parsed rules, so that
-# activating the list does not parse it again.
+# activating the list does not parse it again, and the checksum. That is taken
+# before the parse, and publication verifies the bytes against it, so the rules
+# in use and the list that is saved cannot be two different ones.
 psl_accept_body <- function(response, request_url) {
   path <- response$body_path
   usable <- is.character(path) &&
@@ -159,18 +161,21 @@ psl_accept_body <- function(response, request_url) {
       request_url = request_url
     ))
   }
-  rules <- tryCatch(
-    psl_load_source(path, "downloaded list"),
+  accepted <- tryCatch(
+    list(
+      checksum = psl_source_checksum(path),
+      rules = psl_load_source(path, "downloaded list")
+    ),
     error = \(cnd) NULL
   )
-  if (is.null(rules)) {
+  if (is.null(accepted)) {
     psl_unlink(path)
     stop(psl_refresh_validation_error(
       "Refresh refused: the downloaded list is not a valid Public Suffix List.",
       request_url = request_url
     ))
   }
-  rules
+  accepted
 }
 
 # ---------------------------------------------------------------------------
@@ -354,9 +359,9 @@ psl_downloaded_plan <- function(
 ) {
   psl_check_empty_dots(...)
   response <- fetched$response
-  rules <- psl_accept_body(response, request_url)
+  accepted <- psl_accept_body(response, request_url)
   path <- response$body_path
-  checksum <- psl_source_checksum(path)
+  checksum <- accepted$checksum
   previous <- psl_state_field(state, "checksum")
   unchanged <- !is.na(previous) && identical(checksum, previous)
   outcome <- if (unchanged) "downloaded_unchanged" else "updated"
@@ -380,7 +385,7 @@ psl_downloaded_plan <- function(
     previous_checksum = previous,
     checked_at = record$checked_at,
     path = path,
-    rules = rules,
+    rules = accepted$rules,
     publish_snapshot = !isTRUE(verify(checksum)),
     publish_state = TRUE,
     requests = requests,

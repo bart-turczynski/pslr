@@ -17,6 +17,8 @@
 * `psl_status()` compares the active list with the source it came from, also after a refresh of another source (#17).
 * `psl_version()$retrieved_at` is the first download of the list, also after `psl_refresh(activate = TRUE)` (#17).
 * The reminder suggests `psl_use("cache")` only when that activates the newer list, else `psl_refresh(activate = TRUE)` (#17).
+* The advice of `psl_status()` and the reminder says to pass the address when the list is not from the official one (#17).
+* `psl_use("cache")` stops with an error, instead of switching lists first, when another process deletes the list meanwhile (#17).
 * `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice (#18).
 * `psl_diff()` refuses a rule table with a final dot (`com.`) or a one-label exception (`!com`), as the parser does (#19).
 

@@ -383,3 +383,30 @@ test_that("each reader of the source records keeps its own rule for damage", {
     )
   )
 })
+
+test_that("a list that goes while it is read is never activated", {
+  spoil <- list(
+    descriptor = \(id) psl_unlink(psl_snapshot_descriptor_path(id)),
+    bytes = \(id) {
+      other <- write_test_list("other.example")
+      file.copy(other, psl_snapshot_bytes_path(id), overwrite = TRUE)
+    }
+  )
+  # Found intact, and changed by another process right after.
+  check <- function(part, activate) {
+    selected <- seed_trust_cache()[[2L]]
+    before <- psl_version()
+    integrity <- psl_snapshot_integrity
+    local_mocked_bindings(psl_snapshot_integrity = function(...) {
+      found <- integrity(...)
+      spoil[[part]](selected)
+      found
+    })
+    expect_error(activate(), info = part)
+    expect_identical(psl_version(), before, info = part)
+  }
+  for (part in names(spoil)) {
+    check(part, \() psl_use("cache"))
+    check(part, \() psl_refresh(trust_url, activate = TRUE))
+  }
+})

@@ -209,12 +209,9 @@ psl_reminder_update_advice <- function(status) {
   }
   paste(
     "A newer Public Suffix List snapshot was found at the source of the active",
-    "one. Run psl_refresh(activate = TRUE)",
-    if (identical(status$request_url, psl_official_url)) {
-      "to use it."
-    } else {
-      "with the address of that source to use it."
-    }
+    "one. Run",
+    psl_refresh_advice(status$request_url, activate = TRUE),
+    "to use it."
   )
 }
 
@@ -224,14 +221,17 @@ psl_reminder_advice <- function(status) {
     status$state,
     never_checked = paste(
       "pslr has never confirmed its active Public Suffix List snapshot",
-      "against its source. Run psl_refresh() to check."
+      "against its source. Run",
+      psl_refresh_advice(status$request_url),
+      "to check."
     ),
     check_due = sprintf(
       paste(
         "pslr last confirmed its active Public Suffix List snapshot %s ago.",
-        "Run psl_refresh() to check again."
+        "Run %s to check again."
       ),
-      psl_status_days(status$check_age_days)
+      psl_status_days(status$check_age_days),
+      psl_refresh_advice(status$request_url)
     ),
     update_available = psl_reminder_update_advice(status)
   )

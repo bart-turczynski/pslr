@@ -306,7 +306,8 @@ psl_diff_frame <- function(old, new) {
 #'   path to a local PSL source file, a `psl_engine` from [psl_engine()], or a
 #'   rule table with the [psl_rules()] schema. `"bundled"` and `"cache"` are
 #'   reserved names, so a file with either of those names must be given as a
-#'   path carrying a directory component.
+#'   path carrying a directory component. A rule table may not hold a rule that
+#'   a source file may not, such as one with a final dot.
 #' @param ... These dots are for future extension and must be empty.
 #'
 #' @section Which snapshots are available:

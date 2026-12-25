@@ -302,6 +302,24 @@ test_that("the active list is compared with the source it came from", {
   }
 })
 
+test_that("the advice for another source asks for its address", {
+  local_pslr_clean()
+  advice <- function(state, url) {
+    row <- psl_status("bundled", now = status_now)
+    row$state <- state
+    row$request_url <- url
+    row$check_age_days <- 9
+    gsub("\\s+", " ", status_lines(row))
+  }
+  for (state in c("update_available", "never_checked", "check_due")) {
+    expect_no_match(advice(state, psl_official_url), "with the address")
+    expect_match(
+      advice(state, "https://lists.example/psl.dat"),
+      "\\) with the address of its source to"
+    )
+  }
+})
+
 test_that("one status call reads the cache selection once", {
   local_pslr_clean()
   seed_confirmed_cache()
