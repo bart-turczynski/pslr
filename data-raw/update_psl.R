@@ -22,7 +22,7 @@
 # --- configuration ----------------------------------------------------------
 
 # Pinned upstream commit. Override on the command line to bump the snapshot.
-default_commit <- "46ae48ceff01716409d78d38c2bbb36489cce68e"
+default_commit <- "fb7b2f6c14cfb03225337305b59adbc9a0fadc1e"
 
 cli_args <- commandArgs(trailingOnly = TRUE)
 commit <- if (length(cli_args) >= 1L && nzchar(cli_args[1])) {

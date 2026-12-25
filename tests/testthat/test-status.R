@@ -435,12 +435,14 @@ status_after_download <- function(version = NULL, commit = NULL, days = 1) {
 
 test_that("a download of the bundled commit is the bundled list", {
   same <- pslr_bundled$meta$commit
-  status <- status_after_download("2026-09-05_14-17-12_UTC", same)
+  bundled_at <- psl_parse_list_date(pslr_bundled$meta$list_date)
+  version <- format(bundled_at, "%Y-%m-%d_%H-%M-%S_UTC", tz = "UTC")
+  status <- status_after_download(version, same)
   expect_identical(status$state, "confirmed_current")
   expect_false(status$checksum == status$source_checksum)
   expect_match(status_lines(status), "The source confirmed this list 1.0 days")
 
-  status <- status_after_download("2026-09-05_14-17-12_UTC", same, days = 9)
+  status <- status_after_download(version, same, days = 9)
   expect_identical(status$state, "check_due")
   # The commit alone decides that: neither a missing nor another date does.
   status <- status_after_download(NULL, same)
@@ -598,8 +600,10 @@ test_that("the bundled list under a later upstream commit is the same list", {
     )
     psl_status("bundled", now = status_now)$state
   }
+  # Later than the bundled list, whichever that is.
+  later <- psl_parse_list_date(pslr_bundled$meta$list_date) + 86400
   header <- c(
-    "// VERSION: 2026-09-07_00-00-00_UTC",
+    format(later, "// VERSION: %Y-%m-%d_%H-%M-%S_UTC", tz = "UTC"),
     paste0("// COMMIT: ", strrep("0a", 20L)),
     ""
   )

@@ -318,6 +318,30 @@ test_that("a cache that selects another list is not what to activate", {
   expect_no_match(custom, "psl_use", fixed = TRUE)
 })
 
+test_that("a cache from before the bundled list is no update (#21)", {
+  # The list that pslr 1.2.2 had bundled, as downloaded in September 2026.
+  local_pslr_clean()
+  local_reminder_session()
+  previous <- write_test_list(
+    header = upstream_header(
+      "2026-09-05_14-17-12_UTC",
+      "46ae48ceff01716409d78d38c2bbb36489cce68e"
+    )
+  )
+  local_fake_transport(list(list(path = previous)))
+  psl_refresh()
+  psl_reminder(enable = TRUE)
+  status <- psl_status()
+  expect_identical(status$source_kind, "bundled")
+  expect_identical(status$state, "never_checked")
+  expect_match(
+    gsub("\\s+", " ", paste(format(status), collapse = " ")),
+    "The last check found an older list"
+  )
+  message <- reminder_message()
+  expect_no_match(message, "newer|activate|psl_use")
+})
+
 test_that("a corrupt cache degrades the reminder to silence", {
   local_pslr_clean()
   local_reminder_session()
