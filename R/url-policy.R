@@ -149,6 +149,22 @@ psl_is_source_url <- function(url) {
   grepl("^https://[][A-Za-z0-9._:-]+(/[^?#]*)?$", url, useBytes = TRUE)
 }
 
+# Does `url`, from psl_readable_text(), hold whitespace or a control character?
+# The character classes follow the session, and in a C or Latin-1 session miss
+# those above U+007F, so their code points are named too.
+psl_has_blank <- function(url) {
+  beyond_ascii <- c(
+    128:159,
+    0x1680,
+    0x2000:0x200a,
+    0x2028,
+    0x2029,
+    0x205f,
+    0x3000
+  )
+  grepl("[[:cntrl:][:space:]]", url) || any(utf8ToInt(url) %in% beyond_ascii)
+}
+
 # Accept one refresh source URL and return its normalized form: the source
 # identity. Anything the policy rejects raises here, before a request is built.
 psl_normalize_source_url <- function(url) {
@@ -165,7 +181,7 @@ psl_normalize_source_url <- function(url) {
       "Refresh refused: the URL is not valid UTF-8."
     ))
   }
-  if (grepl("[[:cntrl:][:space:]]", url)) {
+  if (psl_has_blank(url)) {
     psl_url_policy_stop(
       "Refresh refused: %s contains whitespace or control characters.",
       url
@@ -225,7 +241,7 @@ psl_redirect_target <- function(current_url, location) {
     nzchar(trimws(location))
   if (!usable) {
     stop(psl_refresh_url_policy_error(
-      "Refresh refused: the server sent a redirect without a Location.",
+      "Refresh refused: the server sent a redirect without a usable Location.",
       request_url = current_url
     ))
   }

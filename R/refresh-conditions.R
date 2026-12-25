@@ -39,7 +39,7 @@ psl_redact_url <- function(url) {
     return(NA_character_)
   }
   url <- psl_readable_text(url)
-  if (is.na(url) || grepl("[[:cntrl:][:space:]]", url)) {
+  if (is.na(url) || psl_has_blank(url)) {
     return(NA_character_)
   }
   parts <- psl_parse_absolute_url(url)
@@ -93,7 +93,14 @@ psl_redact_path <- function(path) {
 }
 
 # Does the file exist? R warns about a path it cannot translate, and quotes it.
+# Where R drops the top bit of a byte, it opens another file: "list1.dat" for
+# "list\xb1.dat". No file has a path that R cannot name (#27).
 psl_file_exists <- function(path) {
+  if (
+    Encoding(path) == "unknown" && !psl_is_ascii(path) && psl_drops_top_bit()
+  ) {
+    return(FALSE)
+  }
   suppressWarnings(file.exists(path))
 }
 

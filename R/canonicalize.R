@@ -13,15 +13,12 @@ trunc_for_msg <- function(s) {
   if (is.na(s)) {
     return("NA")
   }
-  # `nchar()` and `substr()` abort on an undecodable string, so a byte sequence
-  # that is not valid UTF-8 gets a fixed stand-in. This keeps the message
-  # identical whatever the session locale, which the raw bytes would not be.
-  s <- psl_translate_latin1(s)
-  if (psl_undecodable(s)) {
+  # `nchar()` and `substr()` abort on an undecodable string, so one gets a fixed
+  # stand-in. This keeps the message identical whatever the session locale,
+  # which the raw bytes would not be.
+  s <- psl_readable_text(s)
+  if (is.na(s)) {
     return("<undecodable bytes>")
-  }
-  if (identical(Encoding(s), "bytes")) {
-    Encoding(s) <- "UTF-8"
   }
   # An address passed as a host may hold a login.
   s <- psl_redact_text(s)
@@ -109,7 +106,8 @@ psl_declare_utf8 <- function(x) {
   from_native <- candidate & !as_utf8
   if (any(from_native)) {
     # Not enc2utf8(): R 4.1 writes a byte it cannot translate as "<ff>", and
-    # every R does in a C session, which makes invalid text look valid.
+    # every R does in a C session (on Windows it drops the top bit), which
+    # makes invalid text look valid.
     translated <- psl_native_to_utf8(x[from_native])
     failed <- is.na(translated)
     translated[failed] <- x[from_native][failed]

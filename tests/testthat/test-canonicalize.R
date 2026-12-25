@@ -169,7 +169,8 @@ test_that("undecodable bytes are invalid input, not an error", {
 })
 
 test_that("a byte that cannot be translated stays as it is", {
-  # enc2utf8() writes it as "<fc>" on R 4.1, and in a C session on every R.
+  # enc2utf8() writes it as "<fc>" on R 4.1, and in a C session on every R
+  # but on Windows, which drops the top bit.
   undecodable <- rawToChar(as.raw(c(0x62, 0xfc, 0x2e, 0x64, 0x65)))
   check <- function() {
     expect_identical(psl_declare_utf8(undecodable), undecodable)

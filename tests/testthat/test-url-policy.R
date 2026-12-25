@@ -178,6 +178,25 @@ test_that("a control character in the URL is rejected", {
   )
 })
 
+test_that("whitespace beyond ASCII is rejected in every session", {
+  check <- function() {
+    for (blank in c("\u0085", "\u2003", "\u2028", "\u3000")) {
+      url <- paste0("https://e.com/", blank)
+      unmarked <- url
+      Encoding(unmarked) <- "unknown"
+      expect_error(psl_normalize_source_url(url), "control characters")
+      expect_error(
+        psl_normalize_source_url(unmarked),
+        "control characters"
+      )
+      expect_identical(psl_redact_url(url), NA_character_)
+    }
+  }
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+  local_utf8_ctype()
+  check()
+})
+
 test_that("a URL that is not valid UTF-8 is a policy error", {
   local_utf8_ctype()
   local_pslr_clean()
@@ -399,9 +418,24 @@ test_that("an unresolvable or absent Location is refused", {
   expect_error(psl_redirect_target(current, "new.dat"), "absolute URL")
   expect_error(
     psl_redirect_target(current, NA_character_),
-    "without a Location"
+    "without a usable Location"
   )
-  expect_error(psl_redirect_target(current, ""), "without a Location")
+  expect_error(psl_redirect_target(current, ""), "without a usable Location")
+})
+
+test_that("a redirect to an address that is not valid UTF-8 is refused (#27)", {
+  # Escaped, it named another address: https://example.org/li<b1>t.dat.
+  local_utf8_ctype()
+  headers <- psl_normalize_headers(c(
+    Location = "/li\xb1t.dat",
+    Server = "\xb1"
+  ))
+  expect_identical(headers, c(server = "<b1>"))
+  utf8 <- psl_normalize_headers(c(Location = "/li\xc3\xb1t.dat"))
+  expect_identical(
+    psl_redirect_target("https://example.org/list.dat", utf8[["location"]]),
+    "https://example.org/li\u00f1t.dat"
+  )
 })
 
 test_that("same-origin compares scheme, host, and port", {

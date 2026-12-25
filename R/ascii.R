@@ -52,18 +52,24 @@ psl_escape_invalid_utf8 <- function(x) {
   x
 }
 
-# Unmarked text that is not UTF-8, read in the session's own encoding and
-# translated to UTF-8; `NA` where it is no text in that encoding. Each element
-# must hold a byte above 0x7f.
+# Does R drop the top bit of an unmarked byte above 0x7f in this session?
 #
 # In a C session, Windows does not refuse such a byte: iconv() and enc2utf8()
 # drop its top bit, so the host "b\xb1.de" became "b1.de", another valid one,
-# and iconv() stops on 0x80 with "embedded nul in string" (#27). There no such
-# byte is text, and nothing is translated. One byte tells: 0xb1 becomes "1"
-# there, and in every other session a character that is not ASCII, or `NA`.
-psl_native_to_utf8 <- function(x) {
+# and iconv() stops on 0x80 with "embedded nul in string" (#27). The US-ASCII
+# code page 20127 does the same under another locale name, so one byte is tried:
+# 0xb1 becomes "1" there, and in every other session a character that is not
+# ASCII, or `NA`.
+psl_drops_top_bit <- function() {
   probe <- iconv(rawToChar(as.raw(0xb1)), from = "", to = "UTF-8")
-  if (identical(probe, "1")) {
+  identical(probe, "1")
+}
+
+# Unmarked text that is not UTF-8, read in the session's own encoding and
+# translated to UTF-8; `NA` where it is no text in that encoding. Each element
+# must hold a byte above 0x7f, which is no text where R drops its top bit.
+psl_native_to_utf8 <- function(x) {
+  if (psl_drops_top_bit()) {
     return(rep(NA_character_, length(x)))
   }
   iconv(x, from = "", to = "UTF-8")
@@ -76,8 +82,8 @@ psl_native_to_utf8 <- function(x) {
 # and in a C session that changes it.
 #
 # The bytes are checked as they are, never after enc2utf8(): R 4.1 writes a byte
-# it cannot translate as "<ff>" (in a C session every R does), so the result is
-# always valid. substring() then stops on the text itself, and its error quotes
+# it cannot translate as "<ff>" (in a C session every R does, except on Windows),
+# so the result is always valid. substring() then stops on the text itself, and its error quotes
 # the rest of it (#24).
 #
 # R reads text marked Latin-1 as Windows-1252, where five bytes have no

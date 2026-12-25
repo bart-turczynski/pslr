@@ -501,7 +501,7 @@ psl_status_compare_bundled <- function(observed) {
 # adds and the blank line they come with?
 psl_is_bundled_text <- function(checksum) {
   text <- function(path) {
-    lines <- readLines(path, warn = FALSE)
+    lines <- psl_read_lines(path)
     added <- grepl("^// (VERSION|COMMIT): ", lines, useBytes = TRUE)
     lines[!added & nzchar(lines, keepNA = FALSE)]
   }
