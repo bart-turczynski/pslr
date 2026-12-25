@@ -3,7 +3,7 @@
 # `psl_snapshots()` is the read-only census of every set of PSL bytes this
 # installation can resolve: the snapshot shipped with the package plus every
 # snapshot published into the user cache. Like `psl_status()` it makes no
-# request, writes nothing, and migrates nothing.
+# request and writes nothing.
 #
 # Three rules shape it.
 #
@@ -123,17 +123,6 @@ psl_snapshots_published <- function() {
   unique(paste0("sha256:", substr(files, 8L, 71L)))
 }
 
-# The checksum `psl_use("cache")` would resolve to, or `NA` when there is no
-# trustworthy selection. A `recovered` or `corrupt` selection stream proves
-# nothing about the current selection and is reported as no selection at all,
-# exactly as `psl_status()` treats it.
-psl_snapshots_selected <- function() {
-  read <- psl_read_selection()
-  usable <- identical(read$status, "ok") &&
-    psl_valid_sha256_ref(read$record$checksum)
-  if (usable) read$record$checksum else NA_character_
-}
-
 # What each readable source stream currently says, reduced to a checksum and
 # whether that knowledge is the stream's own current generation. The request
 # URL is deliberately dropped here rather than filtered out later, so no code
@@ -144,7 +133,7 @@ psl_snapshots_source_index <- function() {
     return(list(checksum = character(), current = logical()))
   }
   entries <- lapply(list.dirs(root, recursive = FALSE), function(dir) {
-    read <- psl_store_read(dir, validate_psl_source_state)
+    read <- psl_read_source_stream(dir)
     usable <- read$status %in%
       c("ok", "recovered") &&
       psl_valid_sha256_ref(read$record$checksum)
@@ -180,7 +169,8 @@ psl_snapshots_context <- function(verify) {
   list(
     verify = verify,
     bundled = psl_snapshots_bundled_checksum(),
-    selected = psl_snapshots_selected(),
+    # `NA` when the selection cannot be trusted: no row is then marked.
+    selected = psl_cache_selection()$checksum,
     active = psl_snapshots_active_checksum(),
     sources = sources
   )
@@ -241,7 +231,7 @@ psl_snapshots_cache_location <- function(checksum, verify) {
   list(
     path = if (present) bytes else NA_character_,
     size = if (present) as.integer(file.size(bytes)) else descriptor$size,
-    content_date = descriptor$content_date,
+    content_date = psl_snapshot_provenance(checksum, verify)$content_date,
     first_retrieved_at = descriptor$first_retrieved_at,
     origin_url = descriptor$origin_url,
     normalization_profile = descriptor$normalization_profile,
@@ -377,9 +367,8 @@ psl_snapshots_row <- function(checksum, ctx) {
 #' preferred path.
 #'
 #' The call is strictly offline and read-only. It makes no request, writes
-#' nothing, repairs nothing, and performs no cache migration; a snapshot whose
-#' local storage is damaged is reported through `integrity` rather than raised
-#' as an error.
+#' nothing, and repairs nothing; a snapshot whose local storage is damaged is
+#' reported through `integrity` rather than raised as an error.
 #'
 #' @details
 #' `integrity` is one of:
@@ -390,8 +379,9 @@ psl_snapshots_row <- function(checksum, ctx) {
 #'     what a reference to an already pruned snapshot reports.}
 #'   \item{`checksum_mismatch`}{The stored bytes cannot be the bytes the
 #'     checksum names.}
-#'   \item{`unknown_schema`}{The descriptor is unreadable, or was written by a
-#'     release whose schema this one does not support.}
+#'   \item{`unknown_schema`}{The descriptor is unreadable, states a size other
+#'     than its verified bytes have, or was written by a release whose schema
+#'     this one does not support.}
 #' }
 #'
 #' Descriptors are checked structurally; no list is reparsed, so an ordinary

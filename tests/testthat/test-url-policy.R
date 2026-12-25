@@ -208,6 +208,54 @@ test_that("a control character in the URL is rejected", {
   )
 })
 
+test_that("a URL that is not valid UTF-8 is a policy error", {
+  local_utf8_ctype()
+  local_pslr_clean()
+  undefined <- "https://e.com/\x81"
+  Encoding(undefined) <- "latin1"
+  marked <- "https://e.com/\xff"
+  Encoding(marked) <- "bytes"
+  for (url in list("https://e.com/\xff", undefined, marked)) {
+    expect_no_warning(
+      expect_error(
+        psl_refresh(url),
+        "Refresh refused: the URL is not valid UTF-8.",
+        class = "pslr_refresh_url_policy_error",
+        fixed = TRUE
+      )
+    )
+  }
+})
+
+test_that("a stray byte never brings a credential into the error", {
+  local_utf8_ctype()
+  for (url in c(
+    "https://user:secret\xff@e.com/",
+    "\xffhttps://user:secret@e.com/",
+    "user:secret@e.com/\xff",
+    "https://user:secret/\xff@e.com/"
+  )) {
+    cnd <- expect_error(
+      psl_normalize_source_url(url),
+      class = "pslr_refresh_url_policy_error"
+    )
+    expect_no_match(paste(format(cnd), collapse = "\n"), "secret")
+    expect_identical(cnd$request_url, NA_character_)
+  }
+})
+
+test_that("a valid URL is accepted in whatever encoding it is marked with", {
+  local_utf8_ctype()
+  utf8 <- "https://e.com/\u00fc"
+  latin1 <- "https://e.com/\xfc"
+  Encoding(latin1) <- "latin1"
+  bytes <- utf8
+  Encoding(bytes) <- "bytes"
+  for (url in list(utf8, latin1, bytes)) {
+    expect_identical(psl_normalize_source_url(url), utf8)
+  }
+})
+
 test_that("a non-string URL is rejected", {
   expect_error(psl_normalize_source_url(NA_character_), "single non-empty")
   expect_error(psl_normalize_source_url(""), "single non-empty")

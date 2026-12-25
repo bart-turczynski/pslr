@@ -2,15 +2,14 @@
 #
 # `psl_status()` is the read-only half of the freshness subsystem. It reports
 # the strongest claim LOCAL EVIDENCE supports about one snapshot, and it does
-# so without a network request, without a write, and without a migration --
-# not even a lazy one. A v1 marker may be read; it is never rewritten.
+# so without a network request and without a write.
 #
 # Three rules shape everything below.
 #
 #   1. ELAPSED TIME IS NOT AN UPDATE. `update_available` means a successful
-#      prior check observed a DIFFERENT checksum for the source. Age alone is
-#      only ever `check_due`, which is offline advice. The print method is held
-#      to the same standard: it never turns an age into "outdated".
+#      prior check found a NEWER list at the source. Age alone is only ever
+#      `check_due`, which is offline advice. The print method is held to the
+#      same standard: it never turns an age into "outdated".
 #   2. UNPROVABLE STATE IS `unknown`, NOT AN ERROR. A corrupt selection, an
 #      unreadable source stream, bytes that no longer match their checksum, an
 #      ambiguous association, or a backwards clock all degrade to `unknown`
@@ -85,6 +84,16 @@ psl_status_corrupt_message <- function(what) {
   )
 }
 
+# Why a stream that is neither empty nor readable is no evidence. `status` is
+# its `psl_store_trust()`; `what` names the damaged record.
+psl_status_distrust_message <- function(status, what) {
+  if (identical(status, "newer")) {
+    psl_newer_format_message()
+  } else {
+    psl_status_corrupt_message(what)
+  }
+}
+
 psl_status_integrity_message <- function(integrity) {
   sprintf(
     paste0(
@@ -98,18 +107,6 @@ psl_status_integrity_message <- function(integrity) {
       unknown_schema = "its descriptor is unreadable or unsupported",
       integrity
     )
-  )
-}
-
-psl_status_legacy_message <- function(reason) {
-  sprintf(
-    paste0(
-      "The legacy cache in %s cannot be trusted because %s. ",
-      "Run psl_refresh(force = TRUE) to publish a fresh snapshot; the legacy ",
-      "files can then be removed by hand."
-    ),
-    psl_cache_dir(),
-    reason
   )
 }
 
@@ -195,14 +192,11 @@ psl_status_inspect_active <- function() {
   psl_status_cache_snapshot(meta$checksum, fallback = meta$retrieved_at)
 }
 
-# Provenance of one cached snapshot, from its published descriptor. A legacy
-# (v1) cache has no descriptor and may carry an MD5 identity, which is not a
-# v2 checksum reference -- so the descriptor lookup is guarded and the marker's
-# own retrieval time is the fallback.
+# Provenance of one cached snapshot, from its published descriptor. The active
+# snapshot can outlive its descriptor -- another process may have pruned it --
+# so the retrieval time the engine recorded is the fallback.
 psl_status_cache_snapshot <- function(checksum, fallback = NA_character_) {
-  descriptor <- if (psl_valid_sha256_ref(checksum)) {
-    psl_read_snapshot_descriptor(checksum)
-  }
+  descriptor <- psl_read_snapshot_descriptor(checksum)
   if (is.null(descriptor)) {
     return(psl_status_snapshot_fields(
       "cache",
@@ -213,7 +207,7 @@ psl_status_cache_snapshot <- function(checksum, fallback = NA_character_) {
   psl_status_snapshot_fields(
     "cache",
     checksum,
-    content_date = psl_parse_list_date(descriptor$content_date),
+    content_date = psl_as_time(psl_snapshot_provenance(checksum)$content_date),
     retrieved_at = psl_as_time(descriptor$first_retrieved_at)
   )
 }
@@ -222,71 +216,51 @@ psl_status_cache_snapshot <- function(checksum, fallback = NA_character_) {
 # requested state here, so a stream that cannot be read is `unknown` rather
 # than something to route around.
 psl_status_inspect_cache <- function() {
-  selection <- psl_read_selection()
-  if (selection$status %in% c("corrupt", "recovered")) {
+  selection <- psl_cache_selection()
+  if (identical(selection$status, "empty")) {
+    return(psl_status_inspect_missing())
+  }
+  if (!identical(selection$status, "ok")) {
     return(psl_status_snapshot_fields(
       "cache",
       NA_character_,
       state = "unknown",
-      message = psl_status_corrupt_message("the cache selection record")
+      message = psl_status_distrust_message(
+        selection$status,
+        "the cache selection record"
+      )
     ))
   }
-  if (identical(selection$status, "empty")) {
-    return(psl_status_inspect_legacy())
-  }
-  checksum <- selection$record$checksum
+  checksum <- selection$checksum
   integrity <- psl_snapshot_integrity(checksum, verify = TRUE)
   if (!identical(integrity, "ok")) {
     return(psl_status_snapshot_fields(
       "cache",
       checksum,
       state = "unknown",
-      message = psl_status_integrity_message(integrity)
+      message = if (psl_snapshot_is_newer(checksum)) {
+        psl_newer_format_message()
+      } else {
+        psl_status_integrity_message(integrity)
+      }
     ))
   }
   psl_status_cache_snapshot(checksum)
 }
 
-# A v1 cache that has not been migrated, read strictly read-only: no marker is
-# rewritten and no generation stream is created. With no selection and no
-# legacy marker, the requested cache selection simply does not exist.
-psl_status_inspect_legacy <- function() {
-  # `psl_cache_current()` defaults to treating a corrupt marker as no cache,
-  # which keeps this path free of both errors and writes.
-  current <- psl_cache_current()
-  if (is.null(current)) {
-    return(psl_status_snapshot_fields(
-      "missing",
-      NA_character_,
-      state = "missing",
-      message = psl_status_missing_message()
-    ))
-  }
-  # A marker whose bytes are absent, or whose recorded checksum pslr cannot
-  # verify, names no bytes a source claim can rest on: `unknown`, as a selected
-  # snapshot that fails its integrity check. Missing bytes come first, whatever
-  # the checksum, as activation and migration diagnose them (PSLR-ivmwmoex);
-  # an unreadable checksum keeps its value as recorded (PSLR-izeypfus).
-  fault <- if (!psl_legacy_dat_present(psl_legacy_dat_path(current))) {
-    psl_legacy_bytes_missing
-  } else if (is.null(psl_parse_checksum(current$meta$checksum))) {
-    psl_checksum_unreadable
-  }
-  # The marker may spell the checksum in mixed case; the row carries the
-  # canonical form, so the column and the printed form agree (PSLR-nffupurr).
-  checksum <- psl_canonical_checksum(current$meta$checksum)
-  if (!is.null(fault)) {
-    return(psl_status_snapshot_fields(
-      "cache",
-      checksum,
-      state = "unknown",
-      message = psl_status_legacy_message(fault)
-    ))
-  }
+# No cache selection exists. A cache an older pslr left behind is no selection
+# either, but it is why there is none, so the message names it.
+psl_status_inspect_missing <- function() {
+  old_cache <- psl_old_cache_message()
   psl_status_snapshot_fields(
-    "cache",
-    checksum,
-    retrieved_at = psl_parse_list_date(current$meta$retrieved_at)
+    "missing",
+    NA_character_,
+    state = "missing",
+    message = if (is.null(old_cache)) {
+      psl_status_missing_message()
+    } else {
+      old_cache
+    }
   )
 }
 
@@ -334,18 +308,19 @@ psl_status_source_result <- function(
   )
 }
 
-# Read one source's current state. An unreadable stream is `unknown`: a
-# recovered or corrupt stream must never be presented as confirmation.
+# Read one source's current state. A stream that cannot be read at its newest
+# generation is `unknown`: an older record must never pass as confirmation.
 psl_status_read_source <- function(request_url) {
   if (is.na(request_url)) {
     return(psl_status_source_result())
   }
   read <- psl_read_source_state(request_url)
-  if (read$status %in% c("corrupt", "recovered")) {
+  trust <- psl_store_trust(read)
+  if (!trust %in% c("empty", "ok")) {
     return(psl_status_source_result(
       request_url,
       state = "unknown",
-      message = psl_status_corrupt_message("the source record")
+      message = psl_status_distrust_message(trust, "the source record")
     ))
   }
   psl_status_source_result(request_url, record = read$record)
@@ -374,7 +349,7 @@ psl_status_source_scan <- function(checksum) {
   urls <- vapply(
     streams,
     function(dir) {
-      read <- psl_store_read(dir, validate_psl_source_state)
+      read <- psl_read_source_stream(dir)
       if (!identical(read$status, "ok")) {
         return(NA_character_)
       }
@@ -389,45 +364,12 @@ psl_status_source_scan <- function(checksum) {
   unique(unname(urls[!is.na(urls)]))
 }
 
-# The source a v1 marker naming exactly these bytes attributes them to, or NULL
-# when no marker names them. v1 recorded no request URL, so a marker match
-# attributes the snapshot to the canonical endpoint -- the same attribution
-# migration makes, and safe for the same reason: there is no `checked_at`, so
-# the answer can only ever be `never_checked`. A matching marker whose snapshot
-# file is gone is `unknown` with the reason `psl_status("cache")` gives, so the
-# active row and the cache row agree (PSLR-ivmwmoex). Both sides are compared
-# in canonical form, since the marker may spell its checksum in mixed case
-# (PSLR-nffupurr).
-psl_status_legacy_source <- function(checksum) {
-  current <- psl_cache_current()
-  matched <- !is.null(current) &&
-    identical(
-      psl_canonical_checksum(current$meta$checksum),
-      psl_canonical_checksum(checksum)
-    )
-  if (!matched) {
-    return(NULL)
-  }
-  if (!psl_legacy_dat_present(psl_legacy_dat_path(current))) {
-    return(psl_status_source_result(
-      state = "unknown",
-      message = psl_status_legacy_message(psl_legacy_bytes_missing)
-    ))
-  }
-  psl_status_read_source(psl_legacy_request_url)
-}
-
 # Associate cached bytes with a source, in normative order: the selection's
-# own source identity, then the unique source that records these exact bytes,
-# then an unmigrated v1 cache. Several sources recording the same bytes is
-# ambiguous, and ambiguity is `unknown`.
+# own source identity, then the unique source that records these exact bytes.
+# Several sources recording the same bytes is ambiguous, and ambiguity is
+# `unknown`.
 psl_status_cache_source <- function(checksum) {
-  selection <- psl_read_selection()
-  selected <- if (identical(selection$status, "ok")) {
-    selection$record$request_url
-  } else {
-    NA_character_
-  }
+  selected <- psl_cache_selection()$request_url
   if (!is.na(selected)) {
     return(psl_status_read_source(selected))
   }
@@ -440,10 +382,6 @@ psl_status_cache_source <- function(checksum) {
   }
   if (length(matches) == 1L) {
     return(psl_status_read_source(matches))
-  }
-  legacy <- psl_status_legacy_source(checksum)
-  if (!is.null(legacy)) {
-    return(legacy)
   }
   psl_status_source_result()
 }
@@ -466,7 +404,7 @@ psl_status_interval <- function() {
 # The freshness claim for a snapshot that IS associated with a source. Order
 # here is the normative precedence: unknown, then update_available, then
 # never_checked, then check_due, then confirmed_current.
-psl_status_claim <- function(checksum, source, now, interval) {
+psl_status_claim <- function(inspected, source, now, interval) {
   record <- source$record
   fields <- list(request_url = source$request_url)
   if (is.null(record) || is.na(psl_as_time(record$checked_at))) {
@@ -503,18 +441,88 @@ psl_status_claim <- function(checksum, source, now, interval) {
       )
     ))
   }
-  c(fields, list(state = psl_status_confirmed(checksum, fields)))
+  c(fields, psl_status_confirmed(inspected, fields))
 }
 
-# The three states that a readable, unskewed source record can produce.
-psl_status_confirmed <- function(checksum, fields) {
-  if (!identical(fields$source_checksum, checksum)) {
-    "update_available"
-  } else if (isTRUE(fields$check_due)) {
-    "check_due"
-  } else {
-    "confirmed_current"
+# The states that a readable, unskewed source record can produce, with the
+# message `unknown` needs.
+psl_status_confirmed <- function(inspected, fields) {
+  observed <- fields$source_checksum
+  relation <- psl_status_compare(inspected, observed)
+  if (identical(relation, "unknown")) {
+    return(list(
+      state = "unknown",
+      message = if (psl_snapshot_is_newer(observed)) {
+        psl_newer_format_message()
+      } else {
+        psl_status_corrupt_message("the last downloaded list")
+      }
+    ))
   }
+  list(
+    state = switch(
+      relation,
+      newer = "update_available",
+      # The check saw a list from before this one, so it confirmed nothing.
+      older = "never_checked",
+      same = if (isTRUE(fields$check_due)) "check_due" else "confirmed_current"
+    )
+  )
+}
+
+# How the list last observed at a source relates to the inspected one: `same`,
+# `newer`, `older`, or `unknown` when its stored copy cannot be trusted, since
+# an update is on offer only if it can be used. Lists downloaded from one
+# address are told apart by checksum alone, and what the address served last is
+# the newer one.
+psl_status_compare <- function(inspected, observed) {
+  if (identical(observed, inspected$checksum)) {
+    return("same")
+  }
+  if (!psl_snapshot_verified(observed)) {
+    return("unknown")
+  }
+  if (identical(inspected$kind, "bundled")) {
+    return(psl_status_compare_bundled(observed))
+  }
+  "newer"
+}
+
+# The bundled list comes from the upstream repository and the official address
+# adds two lines to it, so their checksums never match. It is the same list when
+# those lines name the same commit, or when nothing but those lines differs: the
+# address names the newest commit of the whole repository, which need not be the
+# one that last changed the list. Otherwise their date says whether the download
+# is from before the bundled list. Without them only the checksums are left, and
+# those differ.
+psl_status_compare_bundled <- function(observed) {
+  meta <- pslr_bundled$meta
+  seen <- psl_snapshot_provenance(observed)
+  named <- !is.na(seen$commit) && identical(seen$commit, meta$commit)
+  if (named || psl_is_bundled_text(observed)) {
+    return("same")
+  }
+  earlier <- psl_as_time(seen$content_date) <
+    psl_parse_list_date(meta$list_date)
+  if (isTRUE(earlier)) "older" else "newer"
+}
+
+# Is this snapshot the bundled list, apart from the lines the official address
+# adds and the blank line they come with?
+psl_is_bundled_text <- function(checksum) {
+  text <- function(path) {
+    lines <- readLines(path, warn = FALSE)
+    added <- grepl("^// (VERSION|COMMIT): ", lines, useBytes = TRUE)
+    lines[!added & nzchar(lines, keepNA = FALSE)]
+  }
+  tryCatch(
+    identical(
+      text(psl_snapshot_bytes_path(checksum)),
+      text(psl_snapshots_bundled_path())
+    ),
+    error = \(e) FALSE,
+    warning = \(w) FALSE
+  )
 }
 
 # Combine the snapshot half and the source half into the resolved row fields.
@@ -542,7 +550,7 @@ psl_status_resolve <- function(inspected, source, now, interval) {
   if (is.na(source$request_url)) {
     return(c(base, list(state = "untracked")))
   }
-  c(base, psl_status_claim(inspected$checksum, source, now, interval))
+  c(base, psl_status_claim(inspected, source, now, interval))
 }
 
 # The injectable clock argument: a single non-missing time.
@@ -562,24 +570,26 @@ psl_status_now <- function(now) {
 #' been observed, or whether the local state cannot support any claim at all.
 #'
 #' The call is strictly offline and read-only. It makes no request, writes
-#' nothing, and performs no cache migration; unreadable local state is reported
-#' as `"unknown"` with remediation rather than raised as an error, so a usable
-#' active list always stays inspectable.
+#' nothing; unreadable local state is reported as `"unknown"` with remediation
+#' rather than raised as an error, so a usable active list always stays
+#' inspectable.
 #'
 #' @details
 #' `state` is one of, in precedence order:
 #'
 #' \describe{
-#'   \item{`missing`}{The requested cache selection does not exist.}
+#'   \item{`missing`}{The requested cache selection does not exist. When pslr
+#'     1.1.1 or earlier left a cache behind, `message` says that this version no
+#'     longer reads it.}
 #'   \item{`unknown`}{Required local state is corrupt, ambiguous, or affected
 #'     by clock skew; `message` carries the remediation.}
 #'   \item{`untracked`}{The snapshot has no applicable remote source, so no
 #'     freshness claim can be made about it.}
-#'   \item{`update_available`}{A successful earlier check observed a
-#'     *different* checksum for the source. This is an observation, never an
-#'     inference from age.}
+#'   \item{`update_available`}{A successful earlier check found a *newer* list
+#'     at the source. This is an observation, never an inference from age.}
 #'   \item{`never_checked`}{The source is known but nothing has ever confirmed
-#'     the snapshot against it.}
+#'     the snapshot against it. This includes a bundled list that is newer than
+#'     the last download.}
 #'   \item{`check_due`}{The snapshot was confirmed current, but the retained
 #'     reminder interval (7 days by default) has since elapsed. This is offline
 #'     advice, not evidence that anything upstream changed.}
@@ -589,6 +599,14 @@ psl_status_now <- function(now) {
 #'
 #' Elapsed time alone never produces `"update_available"`: an interval that has
 #' passed is `"check_due"` and nothing more.
+#'
+#' Two lists downloaded from one address are compared by checksum. The bundled
+#' list is compared with the official download by the upstream commit and date
+#' that download names, because the official address adds those two lines and
+#' the checksums therefore never match. So the bundled list can be
+#' `"confirmed_current"` while `source_checksum` differs from `checksum`. A
+#' download that differs from the bundled list in nothing but those lines is
+#' the same list too. A download without these lines is compared by checksum.
 #'
 #' @param snapshot Which snapshot to inspect: `"active"` (the list active in
 #'   this session), `"cache"` (the snapshot `psl_use("cache")` would resolve
@@ -640,8 +658,8 @@ psl_status <- function(snapshot = "active", ..., now = psl_now()) {
 # ---------------------------------------------------------------------------
 
 # One headline per state. The wording is the contract: no state is ever
-# described as "outdated", and only an observed checksum difference is ever
-# described as an available update.
+# described as "outdated", and only an observed newer list is ever described as
+# an available update.
 psl_status_headlines <- c(
   missing = "No cached snapshot.",
   unknown = "Freshness unknown.",
@@ -660,6 +678,9 @@ psl_status_headline <- function(x) {
         "A newer snapshot was downloaded for this source."
       }
     )
+  }
+  if (identical(x$state, "never_checked") && !is.na(x$checked_at)) {
+    return("The last check found an older list.")
   }
   psl_status_headlines[[x$state]]
 }
@@ -682,7 +703,7 @@ psl_status_detail <- function(x) {
       "claim can be made about them."
     ),
     update_available = paste(
-      "The last successful check observed different bytes for this source.",
+      "The last successful check found a newer list at this source.",
       "Run psl_refresh(activate = TRUE) to fetch and use them."
     ),
     never_checked = paste(
@@ -691,31 +712,29 @@ psl_status_detail <- function(x) {
     ),
     check_due = sprintf(
       paste(
-        "The source last confirmed these bytes %s ago and the reminder",
+        "The source last confirmed this list %s ago and the reminder",
         "interval has since elapsed. Run psl_refresh() to check again."
       ),
       psl_status_days(x$check_age_days)
     ),
     confirmed_current = sprintf(
-      "The source confirmed these exact bytes %s ago.",
+      "The source confirmed this list %s ago.",
       psl_status_days(x$check_age_days)
     )
   )
 }
 
 # Abbreviate a checksum identity for display: the algorithm plus the first 12
-# hex characters, which is plenty to recognize a snapshot by eye. A value it
-# cannot read is shown as recorded, except that bytes which are not valid UTF-8
-# are written as `<xx>`; the row itself keeps them (PSLR-vqrwsjar).
+# hex characters, which is plenty to recognize a snapshot by eye. Any other
+# value is shown as it is.
 psl_status_short_checksum <- function(checksum) {
   if (is.na(checksum)) {
     return(NA_character_)
   }
-  parsed <- psl_parse_checksum(checksum)
-  if (is.null(parsed)) {
-    return(psl_escape_invalid_utf8(checksum))
+  if (!psl_valid_sha256_ref(checksum)) {
+    return(checksum)
   }
-  sprintf("%s:%s...", parsed$algorithm, substr(parsed$hex, 1L, 12L))
+  sprintf("%s...", substr(checksum, 1L, 19L))
 }
 
 psl_status_date <- function(x) {

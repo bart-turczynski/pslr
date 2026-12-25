@@ -85,12 +85,19 @@ psl_reminder_check_enable <- function(enable) {
 }
 
 # The interval is a whole number of days of at least one: a sub-day reminder
-# would fire on every attach, and a fractional one has no persisted form.
+# would fire on every attach, and a fractional one or one above the integer
+# range has no persisted form.
 psl_reminder_check_every <- function(every) {
-  ok <- psl_is_whole_number(every) && is.finite(every) && every >= 1
-  if (!ok) {
+  longest <- .Machine$integer.max
+  if (!psl_is_whole_number(every) || every < 1 || every > longest) {
     stop(
-      "`every` must be a single whole number of days of at least one.",
+      sprintf(
+        paste0(
+          "`every` must be a single whole number of days of at least one ",
+          "and at most %d."
+        ),
+        longest
+      ),
       call. = FALSE
     )
   }

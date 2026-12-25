@@ -1,6 +1,6 @@
 # Cross-cutting acceptance scenarios for freshness v2.
 #
-# The per-unit suites (refresh, status, snapshots, reminder, prune, migration,
+# The per-unit suites (refresh, status, snapshots, reminder, prune,
 # locking, publication) each prove their own layer. This file proves the rows of
 # the specification's acceptance table that NO single one of them can see: what
 # happens when refresh, publication, selection, activation, status, reminders,
@@ -282,47 +282,40 @@ test_that("pruning two sources' history keeps every referenced snapshot", {
 })
 
 # ---------------------------------------------------------------------------
-# Legacy migration through the public path
+# A cache only an older pslr can read
 # ---------------------------------------------------------------------------
 
-test_that("a refresh migrates an md5 legacy cache and preserves its file", {
+test_that("an old cache is named, replaced by a refresh, then pruned", {
   cache <- local_pslr_clean()
   acceptance_clock()
-  staged <- write_test_list("legacy.example")
-  md5 <- psl_checksum(staged, "md5")
-  legacy <- file.path(cache, paste0("psl-", sub("^md5:", "", md5), ".dat"))
-  file.copy(staged, legacy)
-  saveRDS(
-    list(
-      manifest_version = 1L,
-      dat_file = basename(legacy),
-      meta = psl_meta(
-        source = "cache",
-        path = legacy,
-        retrieved_at = "2024-03-04 05:06:07 UTC",
-        size = as.integer(file.size(legacy)),
-        checksum = md5
-      )
-    ),
-    file.path(cache, "current.rds")
-  )
-  digest <- psl_sha256_file(legacy)
+  old <- seed_old_cache(cache)
+  before <- folder_state(cache)
+  names_old_cache <- "An older pslr left a cache in .* Run psl_refresh\\(\\)"
+
+  # Every reader says why there is no cache, and none of them opens it.
+  expect_error(psl_use("cache"), names_old_cache)
+  expect_error(psl_diff("bundled", "cache"), names_old_cache)
+  status <- psl_status("cache")
+  expect_identical(status$state, "missing")
+  expect_match(status$message, names_old_cache)
+  expect_identical(folder_state(cache), before)
+  # Pruning has no selection that verifies, so the old cache stays.
+  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+  expect_true(all(file.exists(old)))
+
   local_fake_transport(list(list(path = write_test_list())))
+  result <- psl_refresh(acceptance_a)
+  expect_identical(result$outcome, "updated")
+  expect_identical(psl_use("cache")$checksum, result$checksum)
 
-  psl_refresh(acceptance_a)
-
-  # The md5-era bytes were validated and re-identified by SHA-256...
-  imported <- paste0("sha256:", digest)
-  expect_identical(psl_snapshot_integrity(imported, TRUE), "ok")
-  expect_true(imported %in% psl_snapshots()$checksum)
-  # ...their original file is still there, byte for byte, with its marker...
-  expect_identical(psl_sha256_file(legacy), digest)
-  expect_true(file.exists(file.path(cache, "current.rds")))
-  # ...and the migrated source record protects the import from an explicit
-  # prune, because a source still references it.
-  psl_cache_prune(keep = 0L)
-  expect_identical(psl_snapshot_integrity(imported, TRUE), "ok")
-  expect_identical(psl_sha256_file(legacy), digest)
+  sizes <- unname(file.size(old))
+  removed <- psl_cache_prune()
+  expect_identical(removed$bytes_path, unname(old))
+  expect_identical(removed$checksum, rep(NA_character_, 2L))
+  expect_identical(removed$descriptor_path, rep(NA_character_, 2L))
+  expect_identical(removed$bytes_reclaimed, sizes)
+  expect_false(any(file.exists(old)))
+  expect_identical(psl_use("cache")$checksum, result$checksum)
 })
 
 # ---------------------------------------------------------------------------
@@ -354,6 +347,51 @@ test_that("a newer cache under the shipped bundle suggests activation", {
   expect_false(grepl("psl_refresh", message, fixed = TRUE))
   # Nothing about status or reminders made a request of its own.
   expect_identical(request_count(transport), 1L)
+})
+
+test_that("a cache from before the shipped bundle suggests a refresh", {
+  local_pslr_clean()
+  acceptance_reminder_session()
+  now <- acceptance_clock()
+  old <- write_test_list(
+    header = upstream_header("2020-01-01_00-00-00_UTC", strrep("0a", 20L))
+  )
+  local_fake_transport(list(list(path = old)))
+  psl_reminder(enable = TRUE)
+  psl_refresh()
+
+  expect_identical(psl_status("active", now = now)$state, "never_checked")
+  message <- paste(
+    testthat::capture_messages(psl_reminder_attach()),
+    collapse = ""
+  )
+  # Activating that cache would go back to the older list.
+  expect_match(message, "psl_refresh()", fixed = TRUE)
+  expect_no_match(message, "psl_use", fixed = TRUE)
+})
+
+test_that("refreshing from the bundled list plus its version lines is quiet", {
+  local_pslr_clean()
+  now <- acceptance_clock()
+  meta <- pslr_bundled$meta
+  path <- withr::local_tempfile(fileext = ".dat")
+  version <- format(
+    psl_parse_list_date(meta$list_date),
+    "%Y-%m-%d_%H-%M-%S_UTC",
+    tz = "UTC"
+  )
+  con <- file(path, open = "wb")
+  writeLines(upstream_header(version, meta$commit), con, sep = "\n")
+  writeBin(
+    readBin(bundled_dat_path(), "raw", file.size(bundled_dat_path())),
+    con
+  )
+  close(con)
+  local_fake_transport(list(list(path = path)))
+  psl_refresh()
+
+  expect_identical(nrow(psl_diff("bundled", "cache")), 0L)
+  expect_identical(psl_status("active", now = now)$state, "confirmed_current")
 })
 
 test_that("importing the namespace alone has no hook that could speak", {

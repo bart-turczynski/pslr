@@ -231,18 +231,22 @@ validated `200` or a usable `304` can establish remote freshness.
 | `R/refresh-conditions.R` | classed errors rooted at `pslr_refresh_error` |
 | `R/refresh-machine.R` | the skip / `304` / `200` decision and its four success outcomes |
 | `R/publication.R` | validated publication of bytes, descriptor, source state, selection |
-| `R/migration.R` | lazy, idempotent, write-free-on-read v1 → v2 cache migration |
 | `R/status.R` | offline status state machine and its print contract |
 | `R/reminder.R` | opt-in preference (config, not cache) and the attach-time message |
 | `R/snapshots.R` | distinct-checksum inventory with per-row `integrity` |
-| `R/prune.R` | reference-safe deletion under the publish lock |
+| `R/prune.R` | reference-safe deletion under the publish lock, and of what pslr 1.1.1 and earlier left |
 
-Two invariants drive most of the code. First, **an observed checksum difference
-is `update_available`; elapsed time alone is only `check_due`** — status never
+Two invariants drive most of the code. First, **an observed newer list is
+`update_available`; elapsed time alone is only `check_due`** — status never
 translates age into a claim about upstream. Second, **`checked_at` advances only
 on a validated `200` or a usable `304`**; a failure may update attempt
 diagnostics but neither freshness timestamp, so a working cache and active
 matcher survive every failed operation byte-identically.
+
+`psl_cache_selection()` (`R/publication.R`) is the one answer to which cached
+list is selected and whether that record can be trusted; activation, diff,
+status, inventory and pruning all ask it. A record in a newer format is not
+damage and is never written over (D23).
 
 Same-source refreshes serialize across the whole network operation (source lock
 held from the state read through commit), which trades parallel requests to one
@@ -336,8 +340,8 @@ edit them by hand; regenerate with `cpp11::cpp_register()` after changing a
   testthat checks in `test-query.R` and `test-status.R` (PSLR-lohhvukn).
 - **Helpers**: `helper-active.R` provides `local_fake_transport()` (the injected
   network double, scripted per request with status, headers, and body),
-  `seed_legacy_cache()` (a v1 cache to migrate from), and `local_pslr_clean()`
-  (isolates the cache and config dirs and resets active state per test);
+  `seed_old_cache()` (a cache as pslr 1.1.1 left it), `folder_state()` (proves a
+  folder did not change), and `local_pslr_clean()` (isolates the cache and config dirs and resets active state per test);
   `helper-status.R` provides `expect_not_called_outdated()` (the printed status
   never phrases age as the list being out of date).
 - Coverage is 100%; the one unreachable spot is `src/matcher.cpp:97`, a closing
@@ -367,7 +371,7 @@ recorded reference numbers in [benchmarks.md](./benchmarks.md).
 | Cache behavior / bound | `R/cache.R` | keep the shared schema in sync with `matcher.R` |
 | Refresh / download / activation | `R/refresh.R`, `R/refresh-machine.R` | use the `pslr.transport` seam in tests |
 | Freshness status / reminders / inventory | `R/status.R`, `R/reminder.R`, `R/snapshots.R` | keep the state precedence in PRD §7.5 in sync |
-| Persisted record shapes | `R/freshness-schema.R` | bump the schema version; extend `R/migration.R` |
+| Persisted record shapes | `R/freshness-schema.R` | bump the schema version, and keep reading the old one |
 | Metadata / provenance columns | `R/metadata.R` | update `psl_version_df` + `test-version-rules.R` |
 | The bundled snapshot | run `data-raw/update_psl.R` | new version + `NEWS.md` entry with old/new commit |
 

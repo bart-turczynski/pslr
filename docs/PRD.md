@@ -440,7 +440,10 @@ psl_cache_prune(keep = 1L)
   `skipped_recently` (0 requests, no body), `not_modified` (1 request, no body),
   `downloaded_unchanged` (1 request with body, checksum unchanged), or `updated`
   (1 request with body, new checksum), and signals a classed error rooted at
-  `pslr_refresh_error` for every operational failure;
+  `pslr_refresh_error` for every operational failure, a list that cannot be
+  saved included (`pslr_refresh_publication_error`);
+- replaces list bytes or a descriptor that are damaged, and never a descriptor
+  in a newer format (§9);
 - activates the selected snapshot only when `activate = TRUE`, and then after
   every successful outcome, including a skip and a `304`.
 
@@ -448,7 +451,8 @@ psl_cache_prune(keep = 1L)
 
 - `"bundled"` loads the package snapshot;
 - `"cache"` loads the latest successfully validated user-cache snapshot and
-  errors with remediation text if none exists;
+  errors with remediation text if none exists. A cache pslr 1.1.1 or earlier
+  left is not read; when it is all there is, the error says so;
 - `"path"` requires one readable, PSL-format UTF-8 file;
 - requires `path` only for `"path"` and rejects it otherwise;
 - validates before changing session state;
@@ -499,7 +503,10 @@ The compiled external pointer does not serialize across R sessions or workers.
 `psl_cache_prune()` removes content-addressed snapshots from the user cache that
 nothing still references. It always retains the selected cache snapshot, every
 snapshot any source record names, the snapshot active in the calling session,
-and the `keep` most recently first-retrieved snapshots beyond those. It runs
+and the `keep` most recently first-retrieved snapshots beyond those. It also
+deletes the files pslr 1.1.1 and earlier left directly in the cache folder
+(`current.rds` and `psl-<hex>.dat`), but only when the selected cache snapshot
+verifies; `keep` does not apply to them. It runs
 under the publication lock, removes only complete bytes/descriptor pairs,
 collects nothing at all when any source or selection stream is unreadable, and
 never touches the reminder preference. It does not change the active engine or
@@ -522,7 +529,7 @@ validated `200` or a usable `304` may *establish* remote freshness.
 
 `psl_status()`:
 
-- makes no network request, writes nothing, and performs no cache migration;
+- makes no network request and writes nothing;
 - returns a one-row `data.frame` of class `psl_status` with stable columns
   `state`, `snapshot`, `source_kind`, `request_url`, `checksum`,
   `source_checksum`, `content_date`, `retrieved_at`, `checked_at`,
@@ -531,9 +538,17 @@ validated `200` or a usable `304` may *establish* remote freshness.
 - reports `state` by this precedence: `missing` (requested cache selection does
   not exist), `unknown` (local state corrupt, ambiguous, or clock-skewed),
   `untracked` (no applicable remote source), `update_available` (a successful
-  check observed a different source checksum), `never_checked` (source known,
+  check found a newer list at the source), `never_checked` (source known,
   never confirmed), `check_due` (confirmed, but the retained reminder interval
   has elapsed), `confirmed_current` (confirmed, interval not elapsed);
+- compares lists downloaded from one address by checksum, where a different one
+  is newer. The bundled list is compared with the official download by the
+  `COMMIT` and `VERSION` lines that only the download carries: the same commit is
+  the same list, and so is a download with nothing else but those lines
+  different, because `COMMIT` names the newest commit of the whole upstream
+  repository. A download dated before the bundled list is no update and leaves
+  it `never_checked`. A missing or malformed line leaves the checksum to decide;
+- reports `unknown` when the stored copy of that download cannot be trusted;
 - never derives `update_available` from elapsed time. Elapsed time alone is
   `check_due`, which is advice about local knowledge, not evidence about
   upstream;
@@ -586,7 +601,9 @@ The parser must:
 - read rule content only up to the first whitespace, per the format spec;
 - recognize official ICANN and PRIVATE boundaries;
 - permit `*` only as a complete leftmost label;
-- permit `!` only as the first character of an exception rule;
+- permit `!` only as the first character of an exception rule, and require at
+  least two labels after it, because the public suffix it names is the rule
+  without its first label;
 - reject empty labels and malformed marker nesting;
 - retain original rule text and source order for inspection;
 - parse `*` and `!` as structural markers and never pass them to hostname
@@ -701,11 +718,18 @@ layout is not by itself acceptance evidence.
   usable.
 - A corrupt cache is never selected automatically; `psl_use("cache")` reports
   the validation failure, and `psl_status()` reports `unknown` with remediation
-  instead of raising.
+  instead of raising. A damaged record never makes an older record current: a
+  refresh does not skip on the older one, and does not record a failed attempt
+  on top of the damage.
+- A record with a higher schema version than this pslr supports was written by a
+  newer pslr. It is not damage: pslr never replaces it and never appends to its
+  stream. `psl_refresh()` stops before any request with a
+  `pslr_refresh_schema_error`, and every message about it says to update pslr.
 - A failed refresh never advances `checked_at`, `retrieved_at`, the source
   checksum, or the selected cache generation.
-- Every published selection and source-state generation points only to a
-  resolvable, verified snapshot; published generation files are never
+- Every reference a published selection or source-state generation adds is to a
+  resolvable, verified snapshot (the record of a failed attempt repeats the
+  reference before it); published generation files are never
   overwritten, so an interrupted commit exposes either the prior generation or a
   complete new one on both POSIX and Windows.
 - No partial vector results are returned when `invalid = "error"`.
@@ -801,7 +825,7 @@ Version 1 is releasable only when all criteria below pass.
   printing; ETag precedence, rotation, and weak forms; `Last-Modified` and
   no-validator fallbacks; redirect scoping; header sanitization; `Age` and
   `max-age` parsing; timeouts and size limits; `304` repair; identical bodies;
-  source isolation; clock skew; reminders; v1 migration; lock contention;
+  source isolation; clock skew; reminders; lock contention;
   cross-source publication; snapshot inventory; and pruning invariants.
 - Cache and custom-path activation tests prove that each source is indexed
   under the runtime normalizer and never reuses the bundled generated index.

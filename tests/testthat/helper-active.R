@@ -7,13 +7,19 @@ bundled_dat_path <- function() {
 
 # A complete but minimal PSL, written to a temporary file. `extra` adds ICANN
 # rules, which is how a test produces upstream bytes that differ from the
-# bundled fixture without touching the network.
-write_test_list <- function(extra = character(), path = NULL) {
+# bundled fixture without touching the network. `header` adds lines above the
+# first section, where the official download names its version and commit.
+write_test_list <- function(
+  extra = character(),
+  path = NULL,
+  header = character()
+) {
   if (is.null(path)) {
     path <- tempfile("pslr-list-", fileext = ".dat")
   }
   writeLines(
     c(
+      header,
       "// ===BEGIN ICANN DOMAINS===",
       "com",
       "co.uk",
@@ -26,6 +32,16 @@ write_test_list <- function(extra = character(), path = NULL) {
     path
   )
   path
+}
+
+# The two lines the official download adds to the upstream list.
+upstream_header <- function(version = NULL, commit = NULL) {
+  c(
+    "// This Source Code Form is subject to the terms of the MPL.",
+    "",
+    if (!is.null(version)) paste0("// VERSION: ", version),
+    if (!is.null(commit)) paste0("// COMMIT: ", commit)
+  )
 }
 
 # One field of a transport step, with its default.
@@ -87,29 +103,42 @@ request_count <- function(state) length(state$requests)
 # Headers actually sent with request `n`, as a named character vector.
 request_headers <- function(state, n = 1L) state$requests[[n]]$headers
 
-# Seed a v1 (pre-freshness) cache: a content-addressed `psl-<hex>.dat` plus the
-# `current.rds` commit marker naming it. Returns the marker's `dat_file` name.
-# `spell` rewrites the checksum the marker records, for a marker that spells
-# it differently from what pslr writes (PSLR-nffupurr).
-seed_legacy_cache <- function(dir, src = bundled_dat_path(), spell = identity) {
-  checksum <- psl_source_checksum(src)
-  dat_file <- paste0("psl-", sub("^sha256:", "", checksum), ".dat")
-  dat <- file.path(dir, dat_file)
-  file.copy(src, dat, overwrite = TRUE)
-  saveRDS(
-    list(
-      dat_file = dat_file,
-      meta = psl_meta(
-        source = "cache",
-        path = dat,
-        retrieved_at = format(Sys.time(), tz = "UTC", usetz = TRUE),
-        size = as.integer(file.size(dat)),
-        checksum = spell(checksum)
-      )
-    ),
-    file.path(dir, "current.rds")
+# Leave a cache as pslr 1.1.1 and earlier wrote it: a content-addressed
+# `psl-<hex>.dat` plus the `current.rds` commit marker naming it. Returns both
+# paths. The marker holds bytes no reader accepts, so a test fails if pslr
+# ever opens it.
+seed_old_cache <- function(dir, src = bundled_dat_path()) {
+  dat <- file.path(
+    dir,
+    sub("^sha256:(.*)$", "psl-\\1.dat", psl_source_checksum(src))
   )
-  dat_file
+  file.copy(src, dat, overwrite = TRUE)
+  marker <- file.path(dir, "current.rds")
+  writeLines("never opened", marker)
+  c(marker = marker, dat = dat)
+}
+
+# Every path under `dir`, folders and hidden files included, with its type,
+# size, modification time and content. Two equal results mean nothing in the
+# folder changed.
+folder_state <- function(dir) {
+  paths <- sort(
+    list.files(dir, recursive = TRUE, all.files = TRUE, include.dirs = TRUE),
+    method = "radix"
+  )
+  # The folder itself, whose time shows a file that came and went.
+  paths <- c(".", paths)
+  info <- file.info(file.path(dir, paths), extra_cols = FALSE)
+  md5 <- rep(NA_character_, length(paths))
+  md5[!info$isdir] <- tools::md5sum(file.path(dir, paths[!info$isdir]))
+  data.frame(
+    path = paths,
+    isdir = info$isdir,
+    size = ifelse(info$isdir, NA, info$size),
+    mtime = as.numeric(info$mtime),
+    md5 = md5,
+    stringsAsFactors = FALSE
+  )
 }
 
 # Isolate session state for one test: private cache and config directories, no

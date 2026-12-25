@@ -140,12 +140,34 @@ psl_check_source_url_parts <- function(parts, url) {
   invisible(NULL)
 }
 
+# Is this URL text the regex functions can match? Not when it is invalid UTF-8
+# once translated from the encoding it is marked with, and not when a match
+# fails on it, which some undefined Latin-1 bytes cause although they translate.
+psl_url_is_text <- function(url) {
+  matches <- tryCatch(
+    is.list(regexec(".", url)),
+    error = \(e) FALSE,
+    warning = \(w) FALSE
+  )
+  matches && validUTF8(enc2utf8(url))
+}
+
 # Accept one refresh source URL and return its normalized form: the source
 # identity. Anything the policy rejects raises here, before a request is built.
 psl_normalize_source_url <- function(url) {
   if (!is.character(url) || length(url) != 1L || is.na(url) || !nzchar(url)) {
     stop(psl_refresh_url_policy_error(
       "A refresh URL must be a single non-empty string."
+    ))
+  }
+  if (identical(Encoding(url), "bytes")) {
+    Encoding(url) <- "UTF-8"
+  }
+  # Before the first match, which would fail on it. The error leaves the URL
+  # out: a stray byte can hide a credential from the redactor.
+  if (!psl_url_is_text(url)) {
+    stop(psl_refresh_url_policy_error(
+      "Refresh refused: the URL is not valid UTF-8."
     ))
   }
   if (grepl("[[:cntrl:][:space:]]", url)) {

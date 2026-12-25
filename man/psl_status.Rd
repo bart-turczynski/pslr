@@ -50,23 +50,25 @@ been observed, or whether the local state cannot support any claim at all.
 }
 \details{
 The call is strictly offline and read-only. It makes no request, writes
-nothing, and performs no cache migration; unreadable local state is reported
-as \code{"unknown"} with remediation rather than raised as an error, so a usable
-active list always stays inspectable.
+nothing; unreadable local state is reported as \code{"unknown"} with remediation
+rather than raised as an error, so a usable active list always stays
+inspectable.
 
 \code{state} is one of, in precedence order:
 
 \describe{
-\item{\code{missing}}{The requested cache selection does not exist.}
+\item{\code{missing}}{The requested cache selection does not exist. When pslr
+1.1.1 or earlier left a cache behind, \code{message} says that this version no
+longer reads it.}
 \item{\code{unknown}}{Required local state is corrupt, ambiguous, or affected
 by clock skew; \code{message} carries the remediation.}
 \item{\code{untracked}}{The snapshot has no applicable remote source, so no
 freshness claim can be made about it.}
-\item{\code{update_available}}{A successful earlier check observed a
-\emph{different} checksum for the source. This is an observation, never an
-inference from age.}
+\item{\code{update_available}}{A successful earlier check found a \emph{newer} list
+at the source. This is an observation, never an inference from age.}
 \item{\code{never_checked}}{The source is known but nothing has ever confirmed
-the snapshot against it.}
+the snapshot against it. This includes a bundled list that is newer than
+the last download.}
 \item{\code{check_due}}{The snapshot was confirmed current, but the retained
 reminder interval (7 days by default) has since elapsed. This is offline
 advice, not evidence that anything upstream changed.}
@@ -76,6 +78,14 @@ interval has not elapsed.}
 
 Elapsed time alone never produces \code{"update_available"}: an interval that has
 passed is \code{"check_due"} and nothing more.
+
+Two lists downloaded from one address are compared by checksum. The bundled
+list is compared with the official download by the upstream commit and date
+that download names, because the official address adds those two lines and
+the checksums therefore never match. So the bundled list can be
+\code{"confirmed_current"} while \code{source_checksum} differs from \code{checksum}. A
+download that differs from the bundled list in nothing but those lines is
+the same list too. A download without these lines is compared by checksum.
 }
 \examples{
 # The snapshot installed with the package:

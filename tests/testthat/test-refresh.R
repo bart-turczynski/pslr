@@ -78,69 +78,25 @@ test_that("force/activate are named-only", {
 })
 
 test_that("the source checksum is always a sha256 identity", {
-  # `digest` is a hard dependency, so a newly recorded checksum is SHA-256 on
-  # every install -- there is no MD5-writing fallback that could mint a weaker
-  # identity.
   expect_match(
     psl_source_checksum(bundled_dat_path()),
     "^sha256:[0-9a-f]{64}$"
   )
 })
 
-test_that("an md5-recorded checksum verifies against md5 with digest present", {
-  # The recorded algorithm drives verification, so a cache recorded as md5 on a
-  # digest-less machine still verifies TRUE where digest is now available --
-  # rather than being spuriously rejected because digest would prefer sha256.
+test_that("a checksum verifies exactly the bytes it names", {
   path <- bundled_dat_path()
-  recorded <- paste0("md5:", unname(tools::md5sum(path)))
-  expect_true(requireNamespace("digest", quietly = TRUE))
-  expect_true(psl_verify_checksum(path, recorded))
-})
-
-test_that("an sha256-recorded checksum verifies against the recorded bytes", {
-  # Verification reproduces the recorded algorithm, so the identity written by
-  # psl_source_checksum() round-trips and a different digest is rejected.
-  path <- bundled_dat_path()
-  expect_true(psl_verify_checksum(path, psl_source_checksum(path)))
+  checksum <- psl_source_checksum(path)
+  expect_true(psl_verify_checksum(path, checksum))
+  expect_true(psl_verify_checksum(path, chartr("abcdef", "ABCDEF", checksum)))
   expect_false(
     psl_verify_checksum(path, paste0("sha256:", strrep("0", 64L)))
   )
-})
-
-test_that("a recorded checksum verifies in any prefix or hex case", {
-  # PSLR-nffupurr: verification reads the value with psl_parse_checksum(), so
-  # an upper- or mixed-case spelling is neither an unsupported algorithm nor a
-  # false mismatch. An unreadable value is its own fault, never a mismatch
-  # (PSLR-izeypfus).
-  path <- bundled_dat_path()
-  hex <- sub("^sha256:", "", psl_source_checksum(path))
-  upper <- chartr("abcdef", "ABCDEF", hex)
-  md5 <- chartr("abcdef", "ABCDEF", unname(tools::md5sum(path)))
-  spellings <- c(
-    paste0("SHA256:", hex),
-    paste0("sha256:", upper),
-    paste0("Sha256:", upper),
-    paste0("MD5:", md5)
-  )
-  for (spelling in spellings) {
-    expect_true(psl_verify_checksum(path, spelling), info = spelling)
+  # A value that is no SHA-256 identity is a caller bug, never a mismatch.
+  md5 <- paste0("md5:", unname(tools::md5sum(path)))
+  for (bad in c(md5, "sha1:abc", "SHA256:nothex", NA_character_)) {
+    expect_error(psl_verify_checksum(path, bad), "[Cc]hecksum", info = bad)
   }
-  for (spelling in c("sha1:abc", "SHA256:nothex", NA_character_)) {
-    expect_identical(
-      psl_checksum_fault(path, spelling),
-      "checksum_unreadable",
-      info = spelling
-    )
-    expect_error(
-      psl_verify_checksum(path, spelling),
-      "not a checksum pslr can verify",
-      info = spelling
-    )
-  }
-  expect_identical(
-    psl_checksum_fault(path, paste0("sha256:", strrep("0", 64L))),
-    "checksum_mismatch"
-  )
 })
 
 test_that("an unreadable source file is rejected before parsing", {
@@ -180,54 +136,15 @@ test_that("psl_use('cache') reports tampered selected bytes as corruption", {
   expect_error(psl_use("cache"), "psl_refresh\\(force = TRUE\\)")
 })
 
-test_that("psl_use('cache') falls back to an unmigrated legacy cache", {
-  # Migration runs only from an explicit mutator, so a user who upgrades and
-  # calls psl_use("cache") without refreshing must still get their v1 cache.
+test_that("a damaged cache never falls back to one an older pslr left", {
   dir <- local_pslr_clean()
-  seed_legacy_cache(dir)
-  expect_identical(psl_use("cache")$source, "cache")
-  expect_identical(public_suffix("www.example.co.uk"), "co.uk")
-})
-
-test_that("psl_use('cache') reports a corrupt legacy marker with remediation", {
-  dir <- local_pslr_clean()
-  seed_legacy_cache(dir)
-  writeBin(as.raw(0:7), file.path(dir, "current.rds")) # not a serialized object
-
-  expect_error(psl_use("cache"), "cache is corrupt")
-  expect_error(psl_use("cache"), "psl_refresh\\(force = TRUE\\)")
-})
-
-test_that("psl_use('cache') rejects a readable but malformed legacy marker", {
-  dir <- local_pslr_clean()
-  marker <- file.path(dir, "current.rds")
-  # A readable RDS that deserializes fine but is structurally wrong: `meta`
-  # lacks the identity fields the reader consumes. Left unchecked this would
-  # yield silent NULL `$` reads downstream instead of a clean corruption error.
-  saveRDS(list(dat_file = "psl-x.dat", meta = list()), marker)
-
-  expect_error(psl_use("cache"), "cache is corrupt")
-  expect_error(psl_use("cache"), "psl_refresh\\(force = TRUE\\)")
-
-  # A marker missing `dat_file` entirely is likewise rejected.
-  saveRDS(list(meta = list(checksum = "sha256:x")), marker)
-  expect_error(psl_use("cache"), "cache is corrupt")
-})
-
-test_that("psl_use('cache') reports legacy content tampering as corruption", {
-  dir <- local_pslr_clean()
-  dat_file <- seed_legacy_cache(dir)
-  # Tamper with the source bytes so the recorded checksum no longer matches.
-  writeLines("changed", file.path(dir, dat_file))
+  seed_old_cache(dir)
+  local_fake_transport(list(list(path = write_test_list())))
+  result <- psl_refresh(force = TRUE)
+  writeLines("changed", psl_snapshot_bytes_path(result$checksum))
 
   expect_error(psl_use("cache"), "cache is corrupt: checksum mismatch")
-})
-
-test_that("psl_use('cache') reports a missing legacy source file", {
-  dir <- local_pslr_clean()
-  dat_file <- seed_legacy_cache(dir)
-  unlink(file.path(dir, dat_file))
-
-  expect_error(psl_use("cache"), psl_legacy_bytes_missing, fixed = TRUE)
-  expect_error(psl_use("cache"), "psl_refresh\\(force = TRUE\\)")
+  expect_error(psl_diff("bundled", "cache"), "cache is corrupt")
+  expect_identical(psl_status("cache")$state, "unknown")
+  expect_identical(psl_version()$source, "bundled")
 })

@@ -202,7 +202,7 @@ Its `state`, in precedence order:
 | `missing` | The requested cache selection does not exist. |
 | `unknown` | Local state is corrupt or ambiguous, or the clock moved backwards. |
 | `untracked` | The snapshot has no remote source, so no claim is possible — a custom file, say. |
-| `update_available` | A successful earlier check *observed* a different checksum for the source. |
+| `update_available` | A successful earlier check *found* a newer list at the source. |
 | `never_checked` | The source is known, but nothing has ever confirmed this snapshot against it. |
 | `check_due` | The snapshot was confirmed current, and the reminder interval has since elapsed. |
 | `confirmed_current` | Confirmed current, and the interval has not elapsed. |
@@ -216,9 +216,11 @@ design exists to avoid.
 confirmed this snapshot, so a check is worth making. It says nothing whatsoever
 about upstream. The list may not have changed in months.
 
-`update_available` is about *upstream*: a check actually ran, and the source
-reported a checksum that differs from the snapshot you are looking at. That is
-an observation, and `pslr` will only ever make it after a real check.
+`update_available` is about *upstream*: a check actually ran, and the source had
+a newer list than the snapshot you are looking at. That is an observation, and
+`pslr` will only ever make it after a real check. For the bundled list, `pslr`
+compares the upstream commit and date that the official download names, so a
+download that is older than the bundled list, or the same list, is no update.
 
 Elapsed time alone therefore never produces `update_available`. A year-old
 snapshot that nobody has checked is `never_checked`, not "outdated" — because

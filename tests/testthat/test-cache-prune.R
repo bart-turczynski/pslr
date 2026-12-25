@@ -213,9 +213,27 @@ test_that("the result has the documented columns and is returned invisibly", {
   expect_identical(removed$bytes_reclaimed, as.numeric(size))
 })
 
+test_that("keep = Inf and other huge counts keep every snapshot", {
+  for (keep in c(Inf, 3e9)) {
+    local_pslr_clean()
+    selected <- publish_prune_bytes()
+    stale <- publish_prune_bytes()
+    publish_prune_selection(selected)
+    old <- seed_old_cache(psl_cache_dir())
+
+    expect_no_warning(removed <- psl_cache_prune(keep = keep))
+    # What an older pslr left is not history, so `keep` says nothing about it.
+    expect_identical(removed$checksum, c(NA_character_, NA_character_))
+    expect_false(any(file.exists(old)))
+    expect_true(all(snapshot_pair_exists(selected)))
+    expect_true(all(snapshot_pair_exists(stale)))
+  }
+})
+
 test_that("keep must be a single non-negative whole number", {
   local_pslr_clean()
   expect_error(psl_cache_prune(keep = -1L), "non-negative whole number")
+  expect_error(psl_cache_prune(keep = -Inf), "non-negative whole number")
   expect_error(psl_cache_prune(keep = 1.5), "non-negative whole number")
   expect_error(psl_cache_prune(keep = NA_integer_), "non-negative whole number")
   expect_error(psl_cache_prune(keep = c(1L, 2L)), "non-negative whole number")
@@ -300,20 +318,162 @@ test_that("pruning never touches the reminder preference", {
   expect_identical(tree_fingerprint(psl_config_dir()), before)
 })
 
-test_that("legacy v1 files survive a prune and the cache stays activatable", {
+test_that("a prune deletes only what an older pslr named, and links stay", {
   dir <- local_pslr_clean()
-  legacy <- seed_legacy_cache(dir)
-  stale <- publish_prune_bytes()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  old <- seed_old_cache(dir)
+  md5 <- file.path(dir, paste0("psl-", strrep("0a", 16L), ".dat"))
+  writeLines("md5 era", md5)
 
-  # Pruning is an explicit mutator, so it migrates the legacy cache first; the
-  # migrated snapshot is then a reference and only `stale` is collectable.
+  hex <- strrep("a", 64L)
+  outside <- withr::local_tempdir()
+  target <- file.path(outside, "target.dat")
+  writeLines("not in the cache", target)
+  near <- c(
+    "current.rds.bak",
+    "Xcurrent.rds",
+    "current-rds",
+    ".current.rds",
+    "psl-.dat",
+    "psl-abc.dat",
+    paste0("psl-", strrep("a", 63L), ".dat"),
+    paste0("psl-", strrep("a", 65L), ".dat"),
+    paste0("psl-", strrep("A", 64L), ".dat"),
+    paste0("psl-", strrep("g", 64L), ".dat"),
+    paste0("psl-", hex, ".dat.bak"),
+    paste0("psl-", hex, "-dat"),
+    paste0("my-psl-", hex, ".dat"),
+    paste0("psl-", hex, ".rds"),
+    "my_list.dat"
+  )
+  for (name in near) {
+    writeLines("the user's own file", file.path(dir, name))
+  }
+  # The exact names, but one folder down.
+  for (sub in c("sub", "snapshots", "sources")) {
+    dir.create(file.path(dir, sub), showWarnings = FALSE)
+    writeLines("a", file.path(dir, sub, "current.rds"))
+    writeLines("b", file.path(dir, sub, paste0("psl-", hex, ".dat")))
+  }
+  # A folder with an exact name.
+  folder <- file.path(dir, paste0("psl-", strrep("b", 64L), ".dat"))
+  dir.create(folder)
+  writeLines("inside", file.path(folder, "inside.txt"))
+  kept <- setdiff(
+    list.files(dir, all.files = TRUE, recursive = TRUE),
+    basename(c(old, md5))
+  )
+
   removed <- psl_cache_prune(keep = 0L)
 
-  expect_identical(removed$checksum, stale)
-  expect_true(file.exists(file.path(dir, legacy)))
-  expect_true(file.exists(file.path(dir, "current.rds")))
-  expect_identical(psl_use("cache")$source, "cache")
-  expect_identical(public_suffix("www.example.co.uk"), "co.uk")
+  expect_setequal(removed$bytes_path, c(old, md5))
+  expect_setequal(
+    list.files(dir, all.files = TRUE, recursive = TRUE),
+    kept
+  )
+  expect_true(dir.exists(folder))
+  expect_identical(readLines(target), "not in the cache")
+})
+
+test_that("a prune follows no symbolic link an old name points through", {
+  skip_on_os("windows")
+  dir <- local_pslr_clean()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  outside <- withr::local_tempdir()
+  target <- file.path(outside, "target.dat")
+  writeLines("not in the cache", target)
+  links <- file.path(
+    dir,
+    c("current.rds", paste0("psl-", strrep("a", 64L), ".dat"))
+  )
+  file.symlink(target, links[[1L]])
+  file.symlink(outside, links[[2L]])
+
+  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+
+  expect_identical(Sys.readlink(links), c(target, outside))
+  expect_identical(readLines(target), "not in the cache")
+})
+
+test_that("a prune in a folder named like a wildcard stays in that folder", {
+  skip_on_os("windows")
+  outer <- local_pslr_clean()
+  dir <- file.path(outer, "a[1]")
+  sibling <- file.path(outer, "a1")
+  dir.create(dir)
+  dir.create(sibling)
+  withr::local_options(pslr.cache_dir = dir)
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  old <- seed_old_cache(dir)
+  other <- seed_old_cache(sibling)
+
+  expect_setequal(psl_cache_prune()$bytes_path, old)
+
+  expect_false(any(file.exists(old)))
+  expect_true(all(file.exists(other)))
+})
+
+test_that("an old cache survives a prune while the current one is damaged", {
+  damage <- list(
+    "no selection" = \(checksum) {
+      unlink(psl_selection_stream_dir(), recursive = TRUE)
+    },
+    "damaged selection" = \(checksum) {
+      corrupt_newest_generation(psl_selection_stream_dir())
+    },
+    "damaged source record" = \(checksum) {
+      corrupt_newest_generation(psl_source_stream_dir(psl_official_url))
+    },
+    "missing list" = \(checksum) unlink(psl_snapshot_bytes_path(checksum)),
+    "changed list" = \(checksum) {
+      writeLines("changed", psl_snapshot_bytes_path(checksum))
+    },
+    "damaged descriptor" = \(checksum) {
+      writeLines("changed", psl_snapshot_descriptor_path(checksum))
+    }
+  )
+  for (what in names(damage)) {
+    dir <- local_pslr_clean()
+    old <- seed_old_cache(dir)
+    checksum <- publish_prune_list()
+    publish_prune_source(checksum)
+    publish_prune_selection(checksum)
+    damage[[what]](checksum)
+    before <- tree_fingerprint(dir)
+
+    # Reading a source record is no part of activation, so that cache works.
+    if (!identical(what, "damaged source record")) {
+      expect_error(psl_use("cache"), info = what)
+    }
+    expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L, info = what)
+
+    expect_true(all(file.exists(old)), info = what)
+    expect_identical(tree_fingerprint(dir), before, info = what)
+  }
+})
+
+test_that("a leftover that cannot be removed is a partial prune", {
+  dir <- local_pslr_clean()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  old <- seed_old_cache(dir)
+  withr::local_options(
+    pslr.prune_unlink = \(path) {
+      if (!identical(path, old[["dat"]])) unlink(path)
+    }
+  )
+
+  failure <- expect_error(
+    psl_cache_prune(),
+    class = "pslr_prune_partial_error"
+  )
+
+  expect_identical(failure$failed, old[["dat"]])
+  expect_identical(failure$result$bytes_path, old[["marker"]])
+  expect_true(file.exists(old[["dat"]]))
 })
 
 test_that("refresh still works after a prune", {
@@ -329,4 +489,59 @@ test_that("refresh still works after a prune", {
   expect_identical(result$outcome, "downloaded_unchanged")
   expect_identical(psl_use("cache")$source, "cache")
   expect_gt(request_count(state), 1L)
+})
+
+test_that("nothing is pruned while anything is in a newer format", {
+  newer <- list(
+    descriptor = \(stale) {
+      saveRDS(list(schema_version = 2L), psl_snapshot_descriptor_path(stale))
+    },
+    "buried selection" = \(stale) {
+      path <- file.path(psl_selection_stream_dir(), psl_generation_name(1L))
+      saveRDS(list(schema_version = 2L), path)
+    }
+  )
+  for (what in names(newer)) {
+    local_pslr_clean()
+    stale <- publish_prune_bytes()
+    selected <- publish_prune_bytes()
+    publish_prune_selection(stale)
+    publish_prune_selection(selected)
+    seed_old_cache(psl_cache_dir())
+    newer[[what]](stale)
+    psl_with_publish_lock(NULL)
+    before <- folder_state(psl_cache_dir())
+    expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L, info = what)
+    after <- folder_state(psl_cache_dir())
+    expect_identical(after[c("path", "md5")], before[c("path", "md5")])
+  }
+})
+
+test_that("a source folder that cannot be listed protects every snapshot", {
+  skip_on_os("windows")
+  local_pslr_clean()
+  stale <- publish_prune_bytes()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  # A file where the folder of all sources belongs, which root cannot list
+  # either.
+  writeLines("not a folder", file.path(psl_cache_dir(), "sources"))
+  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+  expect_true(all(snapshot_pair_exists(stale)))
+})
+
+test_that("a leftover that stores the selected list survives", {
+  skip_on_os("windows")
+  local_pslr_clean()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  old <- seed_old_cache(psl_cache_dir())
+  stored <- psl_snapshot_bytes_path(selected)
+  file.copy(stored, old[["dat"]], overwrite = TRUE)
+  unlink(stored)
+  file.symlink(old[["dat"]], stored)
+
+  removed <- psl_cache_prune(keep = 0L)
+  expect_identical(removed$bytes_path, old[["marker"]])
+  expect_true(psl_snapshot_verified(selected))
 })

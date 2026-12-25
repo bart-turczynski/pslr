@@ -1,6 +1,17 @@
 # pslr (development version)
 
-* A v1 cache reads its snapshot file only from the cache directory, and one whose snapshot file is missing gets one diagnosis everywhere; `psl_status("cache")` reports it as `unknown` instead of `missing` (PSLR-ivmwmoex).
+* **Breaking:** the cache of pslr 1.1.1 and earlier is no longer read; run `psl_refresh()` for a current one, after which `psl_cache_prune()` deletes the old files (#9).
+* `psl_status()` compares the bundled list with a download by upstream commit and date: an older or identical one is no longer `update_available`, a damaged one is `unknown` (#10).
+* `psl_status()` and `psl_snapshots()` show the `content_date` of downloaded lists (#10).
+* `psl_use("cache")` and `psl_diff("cache")` stop when the record of the selected list is damaged, instead of using an older list; `psl_refresh()` repairs it (#11).
+* A cache that a newer pslr wrote in a newer format is never written to: `psl_refresh()` stops before any request with a `pslr_refresh_schema_error` that says to update pslr (#11).
+* `psl_refresh()` repairs a cached list whose metadata file is damaged (#12).
+* A list that `psl_refresh()` cannot save is a `pslr_refresh_publication_error`, recorded as the last attempt (#12).
+* **Breaking:** a list with a one-label exception rule, such as `!com`, no longer loads (#13).
+* `psl_cache_prune(keep = Inf)` keeps every snapshot (#13).
+* `psl_refresh()` fails at once, with the reason, when the cache folder cannot be created (#13).
+* `psl_reminder()` refuses an `every` above the integer range with an error about `every` (#6).
+* `psl_refresh()` refuses a URL that is not valid UTF-8 with a `pslr_refresh_url_policy_error` (#7).
 
 # pslr 1.2.2
 

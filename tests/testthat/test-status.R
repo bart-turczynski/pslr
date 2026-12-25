@@ -347,213 +347,245 @@ test_that("a future content date reports an unknown snapshot age", {
   expect_false(is.na(status$content_date))
 })
 
-test_that("an unmigrated v1 cache reports never_checked and is not rewritten", {
-  cache <- local_pslr_clean()
-  seed_legacy_cache(cache)
-  marker <- psl_cache_marker()
-  before <- file.mtime(marker)
-  status <- psl_status("cache", now = status_now)
-  expect_identical(status$state, "never_checked")
-  expect_identical(status$source_kind, "cache")
-  expect_identical(status$request_url, psl_legacy_request_url)
-  expect_identical(file.mtime(marker), before)
-  # Read-only: inspection published no v2 generation stream of its own.
-  expect_false(dir.exists(psl_selection_stream_dir()))
-  expect_false(dir.exists(file.path(cache, "sources")))
-  expect_false(dir.exists(psl_snapshot_dir()))
+# ---------------------------------------------------------------------------
+# The bundled list against the official download
+# ---------------------------------------------------------------------------
+
+# Publish a list naming this upstream version as the last thing the official
+# address served, `days` ago, and report the bundled list's status.
+status_after_download <- function(version = NULL, commit = NULL, days = 1) {
+  local_pslr_clean(parent.frame())
+  path <- write_test_list(header = upstream_header(version, commit))
+  header <- psl_read_list_header(path)
+  published <- psl_with_publish_lock(psl_publish_snapshot(
+    path,
+    content_date = header$content_date,
+    commit = header$commit
+  ))
+  publish_status_source(
+    published$checksum,
+    checked_at = psl_format_time(status_now - days * 86400)
+  )
+  status <- psl_status("bundled", now = status_now)
+  expect_identical(status$source_checksum, published$checksum)
+  status
+}
+
+test_that("a download of the bundled commit is the bundled list", {
+  same <- pslr_bundled$meta$commit
+  status <- status_after_download("2026-09-05_14-17-12_UTC", same)
+  expect_identical(status$state, "confirmed_current")
+  expect_false(status$checksum == status$source_checksum)
+  expect_match(status_lines(status), "The source confirmed this list 1.0 days")
+
+  status <- status_after_download("2026-09-05_14-17-12_UTC", same, days = 9)
+  expect_identical(status$state, "check_due")
+  # The commit alone decides that: neither a missing nor another date does.
+  status <- status_after_download(NULL, same)
+  expect_identical(status$state, "confirmed_current")
+  status <- status_after_download("2020-01-01_00-00-00_UTC", same)
+  expect_identical(status$state, "confirmed_current")
 })
 
-test_that("a mixed-case v1 marker checksum activates and reads canonical", {
-  # PSLR-nffupurr: `SHA256:<UPPERHEX>` used to fail activation as an
-  # unsupported algorithm, and status showed the raw spelling.
-  cache <- local_pslr_clean()
-  seed_legacy_cache(
-    cache,
-    spell = \(x) chartr("abcdefsh", "ABCDEFSH", x)
+test_that("only a download newer than the bundled list is an update", {
+  other <- strrep("0a", 20L)
+  bundled_at <- psl_parse_list_date(pslr_bundled$meta$list_date)
+  spell <- \(at) format(at, "%Y-%m-%d_%H-%M-%S_UTC", tz = "UTC")
+
+  older <- status_after_download(spell(bundled_at - 1), other)
+  expect_identical(older$state, "never_checked")
+  expect_not_called_outdated(older)
+  expect_match(status_lines(older), "The last check found an older list")
+  expect_match(status_lines(older), "Run\\s+psl_refresh\\(\\)\\s+to\\s+check")
+  # The date is enough on its own.
+  older <- status_after_download(spell(bundled_at - 1))
+  expect_identical(older$state, "never_checked")
+
+  newer <- status_after_download(spell(bundled_at + 1), other)
+  expect_identical(newer$state, "update_available")
+  expect_match(status_lines(newer), "found a newer list")
+  # Another commit of the same second is not from before the bundled one.
+  level <- status_after_download(spell(bundled_at), other)
+  expect_identical(level$state, "update_available")
+})
+
+test_that("a download without usable version lines compares by checksum", {
+  other <- strrep("0a", 20L)
+  for (header in list(
+    list(NULL, NULL),
+    list("some time in 2020", NULL),
+    list("some time in 2020", "abc"),
+    list(NULL, other)
+  )) {
+    status <- status_after_download(header[[1L]], header[[2L]])
+    expect_identical(status$state, "update_available")
+  }
+  # The very bytes of the bundled list, which carry neither line.
+  local_pslr_clean()
+  path <- tempfile(fileext = ".dat")
+  file.copy(bundled_dat_path(), path)
+  checksum <- psl_with_publish_lock(psl_publish_snapshot(path))$checksum
+  publish_status_source(
+    checksum,
+    checked_at = psl_format_time(status_now - 86400)
   )
-  canonical <- psl_source_checksum(bundled_dat_path())
-  expect_match(readRDS(psl_cache_marker())$meta$checksum, "^SHA256:[0-9A-F]+$")
+  status <- psl_status("bundled", now = status_now)
+  expect_identical(status$state, "confirmed_current")
+})
 
-  version <- psl_use("cache")
-  expect_identical(version$source, "cache")
-  expect_identical(version$checksum, canonical)
-
-  for (selector in c("active", "cache")) {
-    status <- psl_status(selector, now = status_now)
-    expect_identical(status$checksum, canonical, info = selector)
-    expect_identical(status$state, "never_checked", info = selector)
-    expect_match(
-      format(status),
-      substr(canonical, 1L, 19L),
-      fixed = TRUE,
-      all = FALSE,
-      info = selector
+test_that("two downloads from one address compare by checksum alone", {
+  # A mirror could change rules and keep the commit line, so the lines decide
+  # nothing here, not even that the later download names an older version.
+  local_pslr_clean()
+  same <- upstream_header("2026-09-05_14-17-12_UTC", strrep("0a", 20L))
+  old <- upstream_header("2020-01-01_00-00-00_UTC", strrep("1b", 20L))
+  publish <- function(path) {
+    header <- psl_read_list_header(path)
+    psl_with_publish_lock(psl_publish_snapshot(
+      path,
+      content_date = header$content_date,
+      commit = header$commit
+    ))$checksum
+  }
+  selected <- publish(write_test_list(header = same))
+  publish_status_selection(selected)
+  for (path in c(
+    write_test_list("changed.example", header = same),
+    write_test_list("changed.example", header = old)
+  )) {
+    observed <- publish(path)
+    publish_status_source(
+      observed,
+      checked_at = psl_format_time(status_now - 86400)
     )
+    status <- psl_status("cache", now = status_now)
+    expect_identical(status$state, "update_available")
   }
 })
 
-# A v1 marker whose recorded checksum pslr cannot verify gets one diagnosis,
-# in one wording: activation refuses the cache for it, never as a mismatch it
-# did not compute, and status is `unknown` rather than `never_checked` against
-# the canonical source (PSLR-izeypfus). The row keeps the value as recorded.
-expect_legacy_checksum_unreadable <- function(recorded) {
-  cache <- local_pslr_clean()
-  seed_legacy_cache(cache, spell = \(x) recorded)
+test_that("a refresh stores the date and commit the download names", {
+  local_pslr_clean()
+  commit <- strrep("0a", 20L)
+  path <- write_test_list(
+    header = upstream_header("2026-12-23_14-22-00_UTC", commit)
+  )
+  local_fake_transport(list(list(path = path)))
+  result <- psl_refresh()
+  expect_identical(result$snapshot$content_date, "2026-12-23T14:22:00Z")
+  expect_identical(result$snapshot$commit, commit)
 
-  err <- expect_error(psl_use("cache"), "cache is corrupt", fixed = TRUE)
-  expect_match(conditionMessage(err), psl_checksum_unreadable, fixed = TRUE)
-  expect_match(conditionMessage(err), "psl_refresh(force = TRUE)", fixed = TRUE)
-  expect_no_match(conditionMessage(err), "mismatch")
+  at <- as.POSIXct("2026-12-23 14:22:00", tz = "UTC")
+  expect_identical(psl_status("cache")$content_date, at)
+  row <- psl_snapshots()
+  expect_identical(row$content_date[row$checksum == result$checksum], at)
+})
 
-  status <- psl_status("cache", now = status_now)
-  expect_identical(status$checksum, recorded)
+test_that("a list saved without its date and commit is read for them", {
+  # pslr 1.2.x stored neither, and a descriptor is never rewritten.
+  local_pslr_clean()
+  at <- as.POSIXct("2020-01-01 00:00:00", tz = "UTC")
+  path <- write_test_list(header = upstream_header("2020-01-01_00-00-00_UTC"))
+  checksum <- psl_with_publish_lock(psl_publish_snapshot(path))$checksum
+  expect_identical(
+    psl_read_snapshot_descriptor(checksum)$content_date,
+    NA_character_
+  )
+  publish_status_selection(checksum)
+  publish_status_source(
+    checksum,
+    checked_at = psl_format_time(status_now - 86400)
+  )
+  dated <- function() {
+    row <- psl_snapshots(verify = TRUE)
+    row$content_date[row$checksum == checksum]
+  }
+  expect_identical(psl_status("cache", now = status_now)$content_date, at)
+  expect_identical(dated(), at)
+  expect_identical(
+    psl_status("bundled", now = status_now)$state,
+    "never_checked"
+  )
+
+  # Changed bytes are not the list that was saved, so they say nothing. The
+  # inventory notices the same number of them only when asked to verify.
+  bytes <- psl_snapshot_bytes_path(checksum)
+  writeLines(sub("2020-01", "2030-01", readLines(bytes), fixed = TRUE), bytes)
+  expect_true(is.na(dated()))
+  expect_identical(psl_status("bundled", now = status_now)$state, "unknown")
+  unlink(bytes)
+  expect_true(is.na(dated()))
+  expect_identical(psl_status("bundled", now = status_now)$state, "unknown")
+})
+
+test_that("the bundled list under a later upstream commit is the same list", {
+  # The official address names the newest commit of the upstream repository,
+  # which need not have touched the list.
+  local_pslr_clean()
+  bundled <- readBin(bundled_dat_path(), "raw", file.size(bundled_dat_path()))
+  state_of <- function(header, extra = character()) {
+    path <- withr::local_tempfile(fileext = ".dat")
+    con <- file(path, open = "wb")
+    writeLines(header, con, sep = "\n")
+    writeBin(bundled, con)
+    writeLines(extra, con, sep = "\n")
+    close(con)
+    checksum <- psl_with_publish_lock(psl_publish_snapshot(path))$checksum
+    publish_status_source(
+      checksum,
+      checked_at = psl_format_time(status_now - 86400)
+    )
+    psl_status("bundled", now = status_now)$state
+  }
+  header <- c(
+    "// VERSION: 2026-09-07_00-00-00_UTC",
+    paste0("// COMMIT: ", strrep("0a", 20L)),
+    ""
+  )
+  expect_identical(state_of(header), "confirmed_current")
+  expect_identical(state_of(header, "// one more line"), "update_available")
+})
+
+test_that("a damaged copy of the last download makes no claim about it", {
+  damage <- list(
+    descriptor = \(checksum) {
+      writeLines("not an rds file", psl_snapshot_descriptor_path(checksum))
+    },
+    bytes = \(checksum) {
+      writeLines("// changed", psl_snapshot_bytes_path(checksum))
+    },
+    folder = \(checksum) {
+      unlink(psl_snapshot_bytes_path(checksum))
+      dir.create(psl_snapshot_bytes_path(checksum))
+    }
+  )
+  for (what in names(damage)) {
+    local_pslr_clean()
+    checksum <- publish_status_bytes("// newer bytes\n")
+    publish_status_source(
+      checksum,
+      checked_at = psl_format_time(status_now - 86400)
+    )
+    expect_identical(
+      psl_status("bundled", now = status_now)$state,
+      "update_available"
+    )
+    damage[[what]](checksum)
+    status <- psl_status("bundled", now = status_now)
+    expect_identical(status$state, "unknown", info = what)
+    expect_match(status$message, "could not read the last downloaded list")
+    expect_s3_class(psl_snapshots(), "psl_snapshots")
+    expect_s3_class(psl_snapshots(verify = TRUE), "psl_snapshots")
+  }
+  local_pslr_clean()
+  checksum <- publish_status_bytes("// newer bytes\n")
+  publish_status_source(
+    checksum,
+    checked_at = psl_format_time(status_now - 86400)
+  )
+  saveRDS(list(schema_version = 2L), psl_snapshot_descriptor_path(checksum))
+  status <- psl_status("bundled", now = status_now)
   expect_identical(status$state, "unknown")
-  expect_identical(status$request_url, NA_character_)
-  expect_match(status$message, psl_checksum_unreadable, fixed = TRUE)
-  lines <- format(status)
-  expect_true(all(validUTF8(lines)))
-  invisible(lines)
-}
-
-test_that("a v1 marker checksum that is not hex is unreadable", {
-  lines <- expect_legacy_checksum_unreadable("SHA256:nothex")
-  expect_match(lines, "checksum: +SHA256:nothex$", all = FALSE)
-})
-
-test_that("a v1 marker checksum that is not UTF-8 is unreadable", {
-  # PSLR-vqrwsjar: activation and status failed with base R's "input string 1
-  # is invalid". Status prints the recorded bytes escaped as `<xx>`.
-  local_utf8_ctype()
-  lines <- expect_legacy_checksum_unreadable("SHA256:\xff")
-  expect_match(lines, "checksum: +SHA256:<ff>$", all = FALSE)
-})
-
-# A v1 marker whose snapshot file is not in the cache directory gets one
-# diagnosis on every surface, whatever its checksum: activation refuses the
-# cache as corrupt, status is `unknown` rather than hiding the marker as no
-# cache, and migration is unprovable (PSLR-ivmwmoex). Migration runs last:
-# it is the one mutator, though an unprovable cache leaves it nothing to write.
-expect_legacy_bytes_missing <- function(info = NULL) {
-  err <- expect_error(psl_use("cache"), "cache is corrupt", info = info)
-  msg <- conditionMessage(err)
-  expect_match(msg, psl_legacy_bytes_missing, fixed = TRUE, info = info)
-  expect_match(msg, "psl_refresh(force = TRUE)", fixed = TRUE, info = info)
-
-  status <- psl_status("cache", now = status_now)
-  expect_identical(status$state, "unknown", info = info)
-  expect_identical(status$source_kind, "cache", info = info)
-  expect_identical(status$request_url, NA_character_, info = info)
-  expect_match(
-    status$message,
-    psl_legacy_bytes_missing,
-    fixed = TRUE,
-    info = info
-  )
-
-  migration <- psl_migrate_legacy_cache(quiet = TRUE)
-  expect_identical(migration$status, "unprovable", info = info)
-  expect_identical(migration$reason, "bytes_missing", info = info)
-  expect_match(
-    migration$message,
-    psl_legacy_bytes_missing,
-    fixed = TRUE,
-    info = info
-  )
-  expect_identical(psl_read_selection()$status, "empty", info = info)
-}
-
-# Move a seeded v1 snapshot file to `to` (relative to the cache directory) and
-# point the marker's `dat_file` at it, as a hand edit would.
-relocate_legacy_dat <- function(cache, dat_file, to) {
-  target <- file.path(cache, to)
-  dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
-  file.rename(file.path(cache, dat_file), target)
-  marker <- readRDS(psl_cache_marker())
-  marker$dat_file <- to
-  saveRDS(marker, psl_cache_marker())
-}
-
-test_that("a v1 marker whose snapshot file is missing is one diagnosis", {
-  cache <- local_pslr_clean()
-  unlink(file.path(cache, seed_legacy_cache(cache)))
-  expect_legacy_bytes_missing()
-})
-
-test_that("missing bytes outrank an unreadable v1 marker checksum", {
-  # PSLR-ivmwmoex: status hid the marker as no cache, and migration and
-  # activation disagreed with it.
-  cache <- local_pslr_clean()
-  unlink(file.path(cache, seed_legacy_cache(cache, spell = \(x) "crc32:beef")))
-  expect_legacy_bytes_missing()
-  expect_identical(psl_status("cache", now = status_now)$checksum, "crc32:beef")
-})
-
-test_that("a v1 marker never reaches a snapshot file outside the cache", {
-  # PSLR-ivmwmoex: activation loaded `../psl-x.dat` as written, while status
-  # and migration looked for `psl-x.dat` in the cache directory.
-  outer <- local_pslr_clean()
-  cache <- file.path(outer, "cache")
-  dir.create(cache)
-  withr::local_options(pslr.cache_dir = cache)
-  dat_file <- seed_legacy_cache(cache)
-  relocate_legacy_dat(cache, dat_file, file.path("..", dat_file))
-  expect_true(file.exists(file.path(outer, dat_file)))
-  expect_legacy_bytes_missing()
-})
-
-test_that("a v1 marker reads its snapshot file by base name", {
-  cache <- local_pslr_clean()
-  dat_file <- seed_legacy_cache(cache)
-  relocate_legacy_dat(cache, dat_file, file.path("sub", dat_file))
-  expect_legacy_bytes_missing()
-
-  # The same marker resolves once the file sits where the rule looks.
-  cache_file <- file.path(cache, dat_file)
-  file.rename(file.path(cache, "sub", dat_file), cache_file)
-  expect_identical(psl_use("cache")$source, "cache")
-  status <- psl_status("cache", now = status_now)
-  expect_identical(status$state, "never_checked")
-  expect_identical(psl_migrate_legacy_cache(quiet = TRUE)$status, "migrated")
-})
-
-test_that("a v1 marker naming a folder is missing bytes; refresh recovers", {
-  # PSLR-ivmwmoex review: these resolved to the cache folder, its parent or a
-  # subfolder, which status read as `never_checked` and activation, migration
-  # and `psl_refresh(force = TRUE)` failed to hash. The real file stays in the
-  # cache directory, so only the marker's name decides.
-  for (dat_file in c(".", "..", "/", "../", "sub/")) {
-    outer <- local_pslr_clean()
-    cache <- file.path(outer, "cache")
-    dir.create(file.path(cache, "sub"), recursive = TRUE)
-    withr::local_options(pslr.cache_dir = cache)
-    seed_legacy_cache(cache)
-    marker <- readRDS(psl_cache_marker())
-    marker$dat_file <- dat_file
-    saveRDS(marker, psl_cache_marker())
-
-    expect_legacy_bytes_missing(info = dat_file)
-
-    local_fake_transport()
-    psl_refresh(force = TRUE)
-    expect_identical(psl_use("cache")$source, "cache", info = dat_file)
-    # The refresh stamps the real clock, so status reads it too.
-    status <- psl_status("cache")
-    expect_identical(status$state, "confirmed_current", info = dat_file)
-  }
-})
-
-test_that("an active v1 snapshot whose file goes agrees with the cache row", {
-  # PSLR-ivmwmoex review: the active row read `untracked` while the cache row
-  # read `unknown`.
-  cache <- local_pslr_clean()
-  dat_file <- seed_legacy_cache(cache)
-  psl_use("cache")
-  unlink(file.path(cache, dat_file))
-  active <- psl_status("active", now = status_now)
-  cached <- psl_status("cache", now = status_now)
-  expect_identical(active$state, "unknown")
-  expect_identical(active$message, cached$message)
-  expect_match(active$message, psl_legacy_bytes_missing, fixed = TRUE)
+  expect_match(status$message, "Update pslr")
 })
 
 test_that("inspection writes nothing to the cache directory", {

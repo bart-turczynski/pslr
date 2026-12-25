@@ -232,6 +232,24 @@ test_that("invalid exception markers are rejected", {
   }
 })
 
+test_that("an exception rule needs a label left after its first", {
+  for (rule in c("!com", "!\u4e2d\u56fd")) {
+    expect_error(
+      parse_psl_lines(psl_doc(icann = c("com", rule))),
+      "line 3.*exception rule needs at least two labels",
+      class = "pslr_parse_error"
+    )
+  }
+  # A dot in another script separates labels too.
+  rules <- parse_psl_lines(psl_doc(icann = c("*.jp", "!city\u3002jp")))
+  expect_identical(rules$canonical_rule[[2L]], "!city.jp")
+
+  path <- write_test_list("!com")
+  before <- psl_version()
+  expect_error(psl_use("path", path = path), "line 4.*at least two labels")
+  expect_identical(psl_version(), before)
+})
+
 test_that("empty labels are rejected", {
   for (rule in c("a..b", ".foo", "foo.")) {
     expect_error(
@@ -351,4 +369,72 @@ test_that("comments and blank lines are skipped outside a section too", {
     "rule appears outside any ICANN or PRIVATE section",
     fixed = TRUE
   )
+})
+
+test_that("the version and commit lines of a download are read", {
+  commit <- strrep("0a", 20L)
+  read <- function(...) psl_read_list_header(write_test_list(header = c(...)))
+  expect_identical(
+    read(upstream_header("2026-12-23_14-22-00_UTC", commit)),
+    list(content_date = "2026-12-23T14:22:00Z", commit = commit)
+  )
+  # Trailing blanks change nothing.
+  expect_identical(read(paste0("// COMMIT: ", commit, " \t"))$commit, commit)
+  # The bundled copy, from the upstream repository, has neither.
+  none <- list(content_date = NA_character_, commit = NA_character_)
+  expect_identical(psl_read_list_header(bundled_dat_path()), none)
+  expect_identical(read(character()), none)
+})
+
+test_that("a malformed version or commit line is unknown, never an error", {
+  local_utf8_ctype()
+  commit <- strrep("0a", 20L)
+  none <- list(content_date = NA_character_, commit = NA_character_)
+  dates <- c(
+    "2026-12-23",
+    "2026-12-23_14-22-00",
+    "2026-12-23_14-22-00_CET",
+    "2026-12-23T14:22:00Z",
+    "2026-02-30_00-00-00_UTC",
+    "2026-12-23_14-22-00_UTC extra",
+    "\xff"
+  )
+  commits <- c(
+    strrep("a", 39L),
+    strrep("a", 41L),
+    strrep("A", 40L),
+    strrep("g", 40L),
+    "\xff"
+  )
+  for (value in dates) {
+    path <- write_test_list(header = upstream_header(version = value))
+    expect_identical(
+      psl_read_list_header(path),
+      none,
+      info = psl_escape_invalid_utf8(value)
+    )
+  }
+  for (value in commits) {
+    path <- write_test_list(header = upstream_header(commit = value))
+    expect_identical(
+      psl_read_list_header(path),
+      none,
+      info = psl_escape_invalid_utf8(value)
+    )
+  }
+  # Two different answers are no answer.
+  twice <- upstream_header(commit = c(commit, strrep("1b", 20L)))
+  path <- write_test_list(header = twice)
+  expect_identical(psl_read_list_header(path), none)
+})
+
+test_that("version lines count only above the first section", {
+  lines <- upstream_header("2026-12-23_14-22-00_UTC", strrep("0a", 20L))
+  none <- list(content_date = NA_character_, commit = NA_character_)
+  # `extra` lines sit inside the ICANN section.
+  expect_identical(psl_read_list_header(write_test_list(lines)), none)
+  # An empty file has no lines at all.
+  empty <- withr::local_tempfile()
+  file.create(empty)
+  expect_identical(psl_read_list_header(empty), none)
 })

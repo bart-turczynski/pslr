@@ -171,3 +171,65 @@ test_that("the clock seam must supply a real time", {
   withr::local_options(pslr.clock = function() 0)
   expect_error(psl_now(), "must return a POSIXct time")
 })
+
+test_that("a cache folder that cannot be written fails without a wait", {
+  # A file where a folder has to be stops every user, root included.
+  local_pslr_clean()
+  file <- withr::local_tempfile()
+  writeLines("not a folder", file)
+  locks_file <- withr::local_tempdir()
+  writeLines("not a folder", file.path(locks_file, "locks"))
+  for (dir in c(file, file.path(file, "cache"), locks_file)) {
+    withr::local_options(
+      pslr.cache_dir = dir,
+      pslr.lock_sleep = \(seconds) stop("waited"),
+      pslr.transport = \(...) stop("a request was made")
+    )
+    cnd <- expect_error(
+      psl_with_publish_lock("never"),
+      class = "pslr_lock_unavailable"
+    )
+    expect_match(conditionMessage(cnd), "cannot be written: .+")
+    expect_length(psl_locks_held(), 0L)
+
+    cnd <- expect_error(
+      psl_refresh("https://example.test/list.dat"),
+      class = "pslr_refresh_publication_error"
+    )
+    expect_match(conditionMessage(cnd), "cannot be written: .+")
+    expect_identical(psl_status("cache")$state, "missing")
+  }
+  expect_identical(readLines(file), "not a folder")
+})
+
+test_that("a lock left behind in a folder that cannot be written is no wait", {
+  local_pslr_clean()
+  locked <- psl_lock_path(psl_publish_lock_name)
+  dir.create(locked, recursive = TRUE)
+  local_mocked_bindings(psl_lock_dir_problem = \() "reason")
+  withr::local_options(pslr.lock_sleep = \(seconds) stop("waited"))
+  expect_error(
+    psl_with_publish_lock("never"),
+    "cannot be written: reason",
+    class = "pslr_lock_unavailable"
+  )
+})
+
+test_that("a lock released at the wrong moment is still only busy", {
+  # The create fails and the lock is gone right after, which looks like a
+  # folder that cannot be written. The folder can, so the wait goes on.
+  local_pslr_clean()
+  seen <- new.env()
+  seen$tries <- 0L
+  withr::local_options(
+    pslr.lock_sleep = \(seconds) NULL,
+    pslr.lock_try_create = \(path) {
+      seen$tries <- seen$tries + 1L
+      seen$tries > 3L && dir.create(path)
+    }
+  )
+  expect_identical(psl_with_publish_lock("done"), "done")
+  expect_identical(seen$tries, 4L)
+  # The check cleans up after itself.
+  expect_length(list.files(psl_lock_dir(), all.files = TRUE, no.. = TRUE), 0L)
+})

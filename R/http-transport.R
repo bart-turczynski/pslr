@@ -329,6 +329,7 @@ validate_psl_transport_response <- function(x) {
   psl_check_optional_string(x$effective_url, "effective_url")
   psl_check_optional_string(x$body_path, "body_path")
   count_ok <- is.integer(x$bytes_downloaded) &&
+    length(x$bytes_downloaded) == 1L &&
     !is.na(x$bytes_downloaded) &&
     x$bytes_downloaded >= 0L
   if (!count_ok) {

@@ -159,6 +159,61 @@ psl_lock_busy_condition <- function(name, timeout) {
 }
 
 # ---------------------------------------------------------------------------
+# A cache folder that cannot hold a lock
+# ---------------------------------------------------------------------------
+
+# Create one folder and the folders above it. Returns why that failed, as R
+# words it, or NULL. `dir.create(recursive = TRUE)` is not used because it goes
+# on after a parent on a read-only disk and then names the wrong reason.
+psl_dir_create_problem <- function(path) {
+  parent <- dirname(path)
+  # The root of a Windows drive that does not exist is its own parent.
+  if (!dir.exists(parent) && !identical(parent, path)) {
+    problem <- psl_dir_create_problem(parent)
+    if (!is.null(problem)) {
+      return(problem)
+    }
+  }
+  problem <- tryCatch(
+    if (!dir.create(path)) "the folder cannot be created",
+    warning = conditionMessage
+  )
+  # Another process may have created it at the same moment.
+  if (dir.exists(path)) NULL else problem
+}
+
+# Why no lock can be created here at all, or NULL when one can. This asks with a
+# name of its own, so another process that takes or releases the lock at the
+# same moment cannot be mistaken for a folder that cannot be written.
+psl_lock_dir_problem <- function() {
+  if (!dir.exists(psl_lock_dir())) {
+    problem <- psl_dir_create_problem(psl_lock_dir())
+    if (!is.null(problem)) {
+      return(problem)
+    }
+  }
+  probe <- tempfile("probe-", tmpdir = psl_lock_dir())
+  on.exit(unlink(probe, recursive = TRUE), add = TRUE)
+  psl_dir_create_problem(probe)
+}
+
+# Fail at once, with the real reason, when waiting for a lock cannot help.
+psl_lock_require_dir <- function() {
+  problem <- psl_lock_dir_problem()
+  if (!is.null(problem)) {
+    stop(errorCondition(
+      sprintf(
+        "The pslr cache in %s cannot be written: %s.",
+        psl_cache_dir(),
+        problem
+      ),
+      class = "pslr_lock_unavailable"
+    ))
+  }
+  invisible(NULL)
+}
+
+# ---------------------------------------------------------------------------
 # Acquire and release
 # ---------------------------------------------------------------------------
 
@@ -200,7 +255,9 @@ psl_lock_reclaim_stale <- function(path) {
 # Returns a lock handle on success and NULL when the wait expires, so a caller
 # can tell "acquired" from "busy" without catching a condition. The wait is
 # bounded by `timeout` measured on the injectable clock; a stale artifact is
-# reclaimed at most once per call.
+# reclaimed at most once per call. The lock folder is checked after the first
+# failure, and again whenever the create failed although nobody holds the lock:
+# where no lock can be created at all, an error says why.
 psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
   psl_lock_guard_order(name)
   dir.create(psl_lock_dir(), recursive = TRUE, showWarnings = FALSE)
@@ -215,6 +272,9 @@ psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
         list(name = name, path = path),
         class = "psl_lock"
       ))
+    }
+    if (!reclaimed || !file.exists(path)) {
+      psl_lock_require_dir()
     }
     if (!reclaimed) {
       reclaimed <- TRUE

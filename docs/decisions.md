@@ -427,8 +427,10 @@ oversized-no-evict refinement).
 exact source bytes) strictly apart from mutable knowledge about a remote
 endpoint (an append-only source-state stream). Snapshot age may *recommend* a
 check — the `check_due` state — but only a validated `200` or a usable `304` may
-*establish* remote freshness, and only an observed checksum difference produces
-`update_available`. `psl_refresh()` becomes a conditional revalidation with four
+*establish* remote freshness, and only an observed newer list produces
+`update_available` (until 1.3.0: any checksum difference; the bundled list and
+the official download can never share a checksum, so the upstream commit and
+date decide between those two, #10). `psl_refresh()` becomes a conditional revalidation with four
 named outcomes, `psl_reminder()` carries the opt-in nudge, `psl_snapshots()`
 inventories what is stored, and `psl_cache_prune()` reclaims what nothing
 references.
@@ -449,8 +451,8 @@ in [architecture.md](./architecture.md) ("The freshness subsystem").
 **Consequences.** Breaking: `psl_outdated()` is gone with no deprecation shim,
 because a shim would have to keep making the claim the redesign exists to stop
 making. `psl_refresh()`'s `activate` and `force` are named-only (D4 still holds:
-one explicit network path), and the v1 cache schema is superseded, migrated
-lazily by the first explicit mutator and never deleted.
+one explicit network path), and the cache schema of 1.1.1 and earlier is
+superseded. It was migrated by the first explicit mutator until D22 ended that.
 
 Costs accepted: more public surface (four freshness functions where there was
 one), more persisted state (snapshot store, per-source generations, selections,
@@ -547,3 +549,61 @@ supported platform inside `[4.0.0, 4.1.0)`, not a preference — and any reopeni
 must budget for `|>` too, since the two rules imply the same floor. Ref:
 [r-conventions.md](./r-conventions.md) §Code style; `DESCRIPTION` `Depends:`.
 Status: **accepted** (3–1; the dissent is recorded above).
+
+---
+
+## D22 — The cache format of pslr 1.1.1 and earlier is no longer read
+
+**Decision.** Since 1.3.0 pslr neither reads nor migrates the cache that 1.1.1
+and earlier wrote (`current.rds` plus `psl-<hex>.dat`), and it verifies no MD5
+checksum. When such a cache is all there is, `psl_use("cache")` and
+`psl_diff("cache")` fail with a message that says so, and `psl_status("cache")`
+is `missing` with the same message. The marker is checked for existence only and
+never opened. `psl_cache_prune()` deletes the old files, but only when every
+record stream can be read and the selected snapshot verifies.
+
+**Context.** Activation, migration and status each read the old format with
+their own checks and disagreed about the same damage. An MD5 identity also could
+never equal a SHA-256 one, so status reported an update for identical bytes. A
+cache is a copy: one `psl_refresh()` replaces it.
+
+**Consequences.** Breaking for a user who upgrades from 1.1.1 and works offline:
+the bundled list still answers every query, but the old cached list is not
+available. Pruning is the one place where pslr deletes files a different version
+wrote, so it matches exact names (32 or 64 lowercase hex digits), looks only
+directly in the cache folder, takes regular files only, and lists every file it
+removed. Ref: `R/refresh.R`, `R/prune.R`; PRD §7.4. Status: **accepted**
+(2026-12-25, #9).
+
+---
+
+## D23 — A cache in a newer format is reported, never written to
+
+**Decision.** A stored record whose `schema_version` is a whole number above the
+one this pslr supports was written by a newer pslr. pslr never replaces such a
+record and never appends to its stream. `psl_refresh()` looks at the selection,
+at the source it was asked for and at the list that source named last, and stops
+before it takes a lock or makes a request, with a `pslr_refresh_schema_error`
+that says to update pslr. It looks again under the source lock and under the
+publish lock. `psl_use("cache")` and
+`psl_diff("cache")` give the same message when the newest selection is the newer
+one; `psl_status()` reports `unknown` with it; `psl_cache_prune()` deletes
+nothing when anything in the cache is in a newer format. A snapshot descriptor
+in a newer format is a stored record like the others and gets the same answers. Any other unsupported version is damage, which
+a refresh repairs.
+
+**Context.** Two versions of pslr can share one cache, for example from two R
+libraries. The store already told the two cases apart, but no caller looked: a
+refresh put an old-format record on top of the newer one. No release has changed
+a format yet. The rule has to exist before the first change, because installed
+versions cannot be fixed afterward.
+
+**Consequences.** One newer record anywhere in a stream is enough to refuse a
+write, even below a record this version can read, because appending also trims
+the stream from the bottom. So an older pslr cannot refresh a cache once a newer
+one has changed its format, and has no way around that but its own update or
+another cache folder; the bundled list and `psl_use("path")` keep working. pslr
+1.2.2 and earlier do not follow this rule. The reminder preference is
+configuration, not cache, and is outside it. Ref: `R/generation-store.R`,
+`R/publication.R`, `R/refresh.R`; PRD §9. Status: **accepted** (2026-12-25,
+#11, #12).
