@@ -135,15 +135,17 @@ psl_status_missing_message <- function() {
 # The inspected snapshot
 # ---------------------------------------------------------------------------
 
-# Everything the inspected snapshot itself contributes. `state` is `NA` unless
-# inspection already decided the answer (`missing` or `unknown`), in which case
-# no source is consulted at all.
+# Everything the inspected snapshot itself contributes. `request_url` is the
+# address a cached snapshot was downloaded from, when that is known. `state` is
+# `NA` unless inspection already decided the answer (`missing` or `unknown`), in
+# which case no source is consulted at all.
 psl_status_snapshot_fields <- function(
   kind,
   checksum,
   ...,
   content_date = NA,
   retrieved_at = NA,
+  request_url = NA_character_,
   state = NA_character_,
   message = NA_character_
 ) {
@@ -153,6 +155,7 @@ psl_status_snapshot_fields <- function(
     checksum = checksum,
     content_date = content_date,
     retrieved_at = retrieved_at,
+    request_url = request_url,
     state = state,
     message = message
   )
@@ -182,33 +185,44 @@ psl_status_inspect_bundled <- function() {
 # The default engine's snapshot. Reading it lazily initializes the bundled
 # engine in this process, which is memory only -- no file is written.
 psl_status_inspect_active <- function() {
-  meta <- active_meta()
+  snapshot <- psl_default_engine()$snapshot
+  meta <- snapshot$meta
   if (identical(meta$source, "bundled")) {
     return(psl_status_inspect_bundled())
   }
   if (identical(meta$source, "path")) {
     return(psl_status_snapshot_fields("path", meta$checksum))
   }
-  psl_status_cache_snapshot(meta$checksum, fallback = meta$retrieved_at)
+  psl_status_cache_snapshot(
+    meta$checksum,
+    snapshot$request_url,
+    fallback = meta$retrieved_at
+  )
 }
 
 # Provenance of one cached snapshot, from its published descriptor. The active
 # snapshot can outlive its descriptor -- another process may have pruned it --
 # so the retrieval time the engine recorded is the fallback.
-psl_status_cache_snapshot <- function(checksum, fallback = NA_character_) {
+psl_status_cache_snapshot <- function(
+  checksum,
+  request_url,
+  fallback = NA_character_
+) {
   descriptor <- psl_read_snapshot_descriptor(checksum)
   if (is.null(descriptor)) {
     return(psl_status_snapshot_fields(
       "cache",
       checksum,
-      retrieved_at = psl_parse_list_date(fallback)
+      retrieved_at = psl_parse_list_date(fallback),
+      request_url = request_url
     ))
   }
   psl_status_snapshot_fields(
     "cache",
     checksum,
     content_date = psl_as_time(psl_snapshot_provenance(checksum)$content_date),
-    retrieved_at = psl_as_time(descriptor$first_retrieved_at)
+    retrieved_at = psl_as_time(descriptor$first_retrieved_at),
+    request_url = request_url
   )
 }
 
@@ -245,7 +259,7 @@ psl_status_inspect_cache <- function() {
       }
     ))
   }
-  psl_status_cache_snapshot(checksum)
+  psl_status_cache_snapshot(checksum, selection$request_url)
 }
 
 # No cache selection exists. A cache an older pslr left behind is no selection
@@ -333,7 +347,7 @@ psl_status_source <- function(inspected) {
   switch(
     inspected$kind,
     bundled = psl_status_read_source(psl_bundled_source_url()),
-    cache = psl_status_cache_source(inspected$checksum),
+    cache = psl_status_cache_source(inspected),
     psl_status_source_result()
   )
 }
@@ -351,16 +365,16 @@ psl_status_source_scan <- function(checksum) {
   unique(vapply(named, \(read) read$record$request_url, character(1L)))
 }
 
-# Associate cached bytes with a source, in normative order: the selection's
-# own source identity, then the unique source that records these exact bytes.
+# Associate cached bytes with a source, in normative order: the address they
+# were downloaded from, then the unique source that records these exact bytes.
 # Several sources recording the same bytes is ambiguous, and ambiguity is
-# `unknown`.
-psl_status_cache_source <- function(checksum) {
-  selected <- psl_cache_selection()$request_url
-  if (!is.na(selected)) {
-    return(psl_status_read_source(selected))
+# `unknown`. For the active list the address is the one it was activated with:
+# the cache selection can meanwhile name another source.
+psl_status_cache_source <- function(inspected) {
+  if (!is.na(inspected$request_url)) {
+    return(psl_status_read_source(inspected$request_url))
   }
-  matches <- psl_status_source_scan(checksum)
+  matches <- psl_status_source_scan(inspected$checksum)
   if (length(matches) > 1L) {
     return(psl_status_source_result(
       state = "unknown",

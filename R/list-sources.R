@@ -103,10 +103,10 @@ psl_cache_corrupt <- function(detail, repair = "psl_refresh(force = TRUE)") {
   )
 }
 
-# The checksum the current cache selection names, or NULL when there is no
-# selection. A selection record that cannot be read is an error: an older one
-# behind it would silently bring back an older list.
-psl_selected_cache_checksum <- function() {
+# The current cache selection, or NULL when there is none. A selection record
+# that cannot be read is an error: an older one behind it would silently bring
+# back an older list.
+psl_require_cache_selection <- function() {
   selection <- psl_cache_selection()
   if (identical(selection$status, "newer")) {
     stop(psl_newer_format_message(), call. = FALSE)
@@ -117,7 +117,31 @@ psl_selected_cache_checksum <- function() {
       repair = "psl_refresh()"
     )
   }
-  if (is.na(selection$checksum)) NULL else selection$checksum
+  if (is.na(selection$checksum)) NULL else selection
+}
+
+# A cached list as a snapshot. `rules` were read from the bytes `checksum`
+# names, and the recorded path is where those bytes are published. Every cached
+# list is built here, so that `psl_version()` says the same about one list
+# however it was activated: `retrieved_at` is always the first download of these
+# bytes, because the latest one depends on whether the server answers `304`.
+psl_cached_list <- function(
+  rules,
+  checksum,
+  ...,
+  size,
+  first_retrieved_at,
+  request_url
+) {
+  psl_check_empty_dots(...)
+  meta <- psl_meta(
+    source = "cache",
+    path = psl_snapshot_bytes_path(checksum),
+    retrieved_at = first_retrieved_at,
+    size = size,
+    checksum = checksum
+  )
+  new_psl_snapshot(rules, meta, request_url = request_url)
 }
 
 # Build the snapshot the current cache selection names. Returns NULL when no
@@ -126,10 +150,11 @@ psl_selected_cache_checksum <- function() {
 # and builds the snapshot without touching session state, so `psl_diff()` can
 # resolve `"cache"` without activating it.
 psl_selected_cache_snapshot <- function() {
-  checksum <- psl_selected_cache_checksum()
-  if (is.null(checksum)) {
+  selection <- psl_require_cache_selection()
+  if (is.null(selection)) {
     return(NULL)
   }
+  checksum <- selection$checksum
   integrity <- psl_snapshot_integrity(checksum, verify = TRUE)
   if (!identical(integrity, "ok")) {
     if (psl_snapshot_is_newer(checksum)) {
@@ -143,15 +168,13 @@ psl_selected_cache_snapshot <- function() {
     ))
   }
   descriptor <- psl_read_snapshot_descriptor(checksum)
-  path <- psl_snapshot_bytes_path(checksum)
-  meta <- psl_meta(
-    source = "cache",
-    path = path,
-    retrieved_at = descriptor$first_retrieved_at,
+  psl_cached_list(
+    psl_load_source(psl_snapshot_bytes_path(checksum), "cache"),
+    checksum,
     size = descriptor$size,
-    checksum = checksum
+    first_retrieved_at = descriptor$first_retrieved_at,
+    request_url = selection$request_url
   )
-  new_psl_snapshot(psl_load_source(path, "cache"), meta)
 }
 
 # The snapshot `psl_use("cache")` resolves to: the one the cache selection

@@ -45,7 +45,8 @@ psl_version_df <- function(meta) {
 #'   \item{`url`}{Source URL of the active snapshot: the upstream download URL
 #'     for the bundled list; `NA` for a `"cache"` or `"path"` source.}
 #'   \item{`path`}{File path of a `"cache"` or `"path"` source; `NA` otherwise.}
-#'   \item{`retrieved_at`}{Network retrieval timestamp, or `NA`.}
+#'   \item{`retrieved_at`}{When these exact bytes were first downloaded, or
+#'     `NA`. A later check that finds the same list does not change it.}
 #'   \item{`list_date`}{Upstream list date, or `NA` when unknown.}
 #'   \item{`commit`}{Upstream commit SHA, or `NA` when unknown.}
 #'   \item{`size`}{Source byte size (integer).}

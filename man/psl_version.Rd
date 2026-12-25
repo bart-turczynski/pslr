@@ -24,7 +24,8 @@ The columns, in order, are:
 \item{\code{url}}{Source URL of the active snapshot: the upstream download URL
 for the bundled list; \code{NA} for a \code{"cache"} or \code{"path"} source.}
 \item{\code{path}}{File path of a \code{"cache"} or \code{"path"} source; \code{NA} otherwise.}
-\item{\code{retrieved_at}}{Network retrieval timestamp, or \code{NA}.}
+\item{\code{retrieved_at}}{When these exact bytes were first downloaded, or
+\code{NA}. A later check that finds the same list does not change it.}
 \item{\code{list_date}}{Upstream list date, or \code{NA} when unknown.}
 \item{\code{commit}}{Upstream commit SHA, or \code{NA} when unknown.}
 \item{\code{size}}{Source byte size (integer).}

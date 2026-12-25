@@ -272,6 +272,10 @@ test_that("update_available wording suggests activation, not downloading", {
   newer <- publish_reminder_bytes("newer.example")
   seed_reminder_cache(days = 1, source_checksum = newer)
   psl_use("cache")
+  # Another process refreshed: the cache now selects the newer list.
+  psl_with_publish_lock(
+    psl_publish_selection(newer, request_url = psl_official_url)
+  )
   psl_reminder(enable = TRUE)
   expect_identical(psl_status("active")$state, "update_available")
   message <- reminder_message()
@@ -279,6 +283,39 @@ test_that("update_available wording suggests activation, not downloading", {
   expect_match(message, "psl_use(\"cache\")", fixed = TRUE)
   expect_false(grepl("download", message, fixed = TRUE))
   expect_false(grepl("psl_refresh", message, fixed = TRUE))
+})
+
+test_that("a cache that selects another list is not what to activate", {
+  local_pslr_clean()
+  psl_reminder(enable = TRUE)
+  newer <- publish_reminder_bytes("newer.example")
+  other <- publish_reminder_bytes("other.example")
+  advice <- function(url) {
+    local_reminder_session()
+    active <- publish_reminder_bytes()
+    checked_at <- psl_format_time(psl_now())
+    psl_with_publish_lock({
+      psl_publish_source_state(url, checksum = newer, checked_at = checked_at)
+      psl_publish_selection(active, request_url = url)
+    })
+    psl_use("cache")
+    psl_with_publish_lock(
+      psl_publish_selection(other, request_url = "https://other.example/l.dat")
+    )
+    expect_identical(psl_status("active")$state, "update_available")
+    gsub("\\s+", " ", reminder_message())
+  }
+  official <- advice(psl_official_url)
+  expect_match(official, "psl_refresh(activate = TRUE) to use", fixed = TRUE)
+  expect_no_match(official, "psl_use", fixed = TRUE)
+  # A bare call would ask the official address.
+  custom <- advice("https://lists.example/psl.dat")
+  expect_match(
+    custom,
+    "psl_refresh(activate = TRUE) with the address of that source",
+    fixed = TRUE
+  )
+  expect_no_match(custom, "psl_use", fixed = TRUE)
 })
 
 test_that("a corrupt cache degrades the reminder to silence", {

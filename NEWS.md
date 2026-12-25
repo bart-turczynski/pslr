@@ -14,6 +14,9 @@
 * `psl_reminder()` refuses an `every` above the integer range with an error about `every` (#6).
 * `psl_refresh()` refuses a URL that is not valid UTF-8 with a `pslr_refresh_url_policy_error` (#7).
 * pslr no longer deletes files in another folder when the cache folder has `[`, `*` or `?` in its name (#22).
+* `psl_status()` compares the active list with the source it came from, also after a refresh of another source (#17).
+* `psl_version()$retrieved_at` is the first download of the list, also after `psl_refresh(activate = TRUE)` (#17).
+* The reminder suggests `psl_use("cache")` only when that activates the newer list, else `psl_refresh(activate = TRUE)` (#17).
 
 # pslr 1.2.2
 

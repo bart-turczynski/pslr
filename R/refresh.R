@@ -149,9 +149,9 @@ psl_plan_bytes_path <- function(plan) {
 # Build the COMPLETE candidate engine for a plan, before anything is committed.
 # Everything that can fail -- reading, parsing, validating, and compiling the
 # matcher -- happens here, so the post-commit activation is a single assignment
-# that cannot fail. The recorded path is the snapshot's published location,
-# which is content-addressed and therefore known before publication.
-psl_refresh_engine <- function(plan, state) {
+# that cannot fail. The first download of the bytes is what their descriptor
+# says, or this one when the commit is about to write that descriptor.
+psl_refresh_engine <- function(plan) {
   path <- psl_plan_bytes_path(plan)
   rules <- if (is.na(plan$path)) {
     psl_load_source(path, "cache")
@@ -161,28 +161,27 @@ psl_refresh_engine <- function(plan, state) {
     # repeat it, or one refresh would warn twice about one list.
     suppressWarnings(psl_load_source(path, "cache"))
   }
-  retrieved_at <- if (is.null(plan$state)) {
-    psl_state_field(state, "retrieved_at")
-  } else {
-    plan$state$retrieved_at
-  }
-  meta <- psl_meta(
-    source = "cache",
-    path = psl_snapshot_bytes_path(plan$checksum),
-    retrieved_at = retrieved_at,
+  known <- psl_kept_descriptor(plan$checksum, path)
+  new_psl_engine(psl_cached_list(
+    rules,
+    plan$checksum,
     size = as.integer(file.size(path)),
-    checksum = plan$checksum
-  )
-  new_psl_engine(new_psl_snapshot(rules, meta))
+    first_retrieved_at = if (is.null(known)) {
+      plan$descriptor$first_retrieved_at
+    } else {
+      known$first_retrieved_at
+    },
+    request_url = plan$request_url
+  ))
 }
 
 # The same, with a list that cannot be read or parsed as a classed error. Fresh
 # bytes were parsed when they were accepted, so this is a cached list that an
 # older pslr accepted and this one does not. The parser's own message can quote
 # the list, so it stays out, as it does for a response body.
-psl_refresh_engine_classed <- function(plan, state) {
+psl_refresh_engine_classed <- function(plan) {
   tryCatch(
-    psl_refresh_engine(plan, state),
+    psl_refresh_engine(plan),
     error = function(cnd) {
       stop(psl_refresh_validation_error(
         "Refresh failed: this pslr cannot use the cached list of this source.",
@@ -265,7 +264,7 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
     now = now,
     force = force
   )
-  engine <- if (activate) psl_refresh_engine_classed(plan, state) else NULL
+  engine <- if (activate) psl_refresh_engine_classed(plan) else NULL
   psl_commit_plan_classed(request_url, plan)
   if (!is.null(engine)) {
     psl_activate_engine(engine)

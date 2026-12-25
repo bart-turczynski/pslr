@@ -246,7 +246,9 @@ matcher survive every failed operation byte-identically.
 
 `psl_cache_selection()` (`R/publication.R`) is the one answer to which cached
 list is selected and whether that record can be trusted; activation, diff,
-status, inventory and pruning all ask it. A record in a newer format is not
+status, inventory and pruning all ask it. A snapshot built from the cache
+carries the address it came from (`request_url`), so `psl_status()` compares the
+active list with its own source and not with the one selected since. A record in a newer format is not
 damage and is never written over (D23).
 
 Same-source refreshes serialize across the whole network operation (source lock

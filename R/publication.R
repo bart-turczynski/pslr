@@ -315,6 +315,18 @@ psl_publish_snapshot_bytes <- function(path, checksum = NULL) {
   identity
 }
 
+# The published descriptor that publishing `bytes` under this checksum would
+# keep, or NULL when it would write one: none is there, it cannot be read, or it
+# states another size.
+psl_kept_descriptor <- function(checksum, bytes) {
+  existing <- psl_read_snapshot_descriptor(checksum)
+  if (!is.null(existing) && psl_snapshot_size_matches(bytes, existing)) {
+    existing
+  } else {
+    NULL
+  }
+}
+
 # Publish the descriptor for already-published bytes.
 #
 # A descriptor that is already present and valid is kept, for two different
@@ -355,8 +367,8 @@ psl_publish_snapshot_descriptor <- function(
     ))
   }
   psl_refuse_newer_snapshot(identity)
-  existing <- psl_read_snapshot_descriptor(identity)
-  if (!is.null(existing) && psl_snapshot_size_matches(bytes, existing)) {
+  existing <- psl_kept_descriptor(identity, bytes)
+  if (!is.null(existing)) {
     return(existing)
   }
   record <- new_psl_snapshot_descriptor(

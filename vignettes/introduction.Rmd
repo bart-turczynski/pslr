@@ -302,8 +302,9 @@ it.
 
 Note that a reminder is a prompt to *check*, not a claim that something changed
 — with the one exception of `update_available`, where the newer snapshot is
-already stored locally and the message suggests activating it with
-`psl_use("cache")` rather than downloading anything again.
+already stored locally and the message suggests activating it: with
+`psl_use("cache")` when that is the snapshot the cache selects, and with
+`psl_refresh(activate = TRUE)` otherwise.
 
 ### Refreshing on a schedule
 

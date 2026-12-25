@@ -130,8 +130,9 @@ psl_reminder_check_every <- function(every) {
 #' The message appears only for the three states where local evidence supports
 #' advice: `"never_checked"`, `"check_due"`, and `"update_available"`. For
 #' `"update_available"` the newer snapshot is already stored locally, so the
-#' message suggests activating it with `psl_use("cache")` rather than fetching
-#' anything again. Any failure while evaluating the reminder -- damaged cache
+#' message suggests activating it with `psl_use("cache")` when that is the
+#' snapshot the cache selects, and with `psl_refresh(activate = TRUE)`
+#' otherwise. Any failure while evaluating the reminder -- damaged cache
 #' state included -- degrades to silence, so attaching the package cannot break.
 #'
 #' @param enable Whether attach reminders are on: `TRUE` to enable, `FALSE` to
@@ -192,8 +193,32 @@ psl_reminder_session <- new.env(parent = emptyenv())
 # message should nag about.
 psl_reminder_states <- c("never_checked", "check_due", "update_available")
 
-# The advice for one state. `update_available` deliberately names no download:
-# those bytes are already on disk, and the outstanding action is activation.
+# How to start using the newer list a check found. Its bytes are already on
+# disk, so activating is enough when it is the list the cache selects.
+# Otherwise `psl_use("cache")` would activate some other list, and a refresh of
+# the source is what selects and activates its newest one.
+psl_reminder_update_advice <- function(status) {
+  selection <- psl_cache_selection()
+  selected <- identical(selection$status, "ok") &&
+    identical(selection$checksum, status$source_checksum)
+  if (selected) {
+    return(paste(
+      "A newer Public Suffix List snapshot is already in your pslr cache but",
+      "is not the active one. Run psl_use(\"cache\") to activate it."
+    ))
+  }
+  paste(
+    "A newer Public Suffix List snapshot was found at the source of the active",
+    "one. Run psl_refresh(activate = TRUE)",
+    if (identical(status$request_url, psl_official_url)) {
+      "to use it."
+    } else {
+      "with the address of that source to use it."
+    }
+  )
+}
+
+# The advice for one state.
 psl_reminder_advice <- function(status) {
   switch(
     status$state,
@@ -208,10 +233,7 @@ psl_reminder_advice <- function(status) {
       ),
       psl_status_days(status$check_age_days)
     ),
-    update_available = paste(
-      "A newer Public Suffix List snapshot is already in your pslr cache but",
-      "is not the active one. Run psl_use(\"cache\") to activate it."
-    )
+    update_available = psl_reminder_update_advice(status)
   )
 }
 

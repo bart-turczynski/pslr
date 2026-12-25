@@ -90,15 +90,25 @@ psl_meta <- function(...) {
 # source identity (checksum) reported by `psl_identity()`. `rebuilt` records
 # whether the rules were re-parsed from source under the runtime normalizer
 # because the shipped index's normalization profile mismatched (PRD s8.3); it
-# lives with the rules it describes. Internal, unexported.
+# lives with the rules it describes. `request_url` is the address a cached list
+# was downloaded from, so that `psl_status()` compares the list with its own
+# source; it is `NA` for any other list, and for a cached one whose record names
+# no address. It is not in `meta`, which `psl_version()` shows: a custom address
+# may be private. Internal, unexported.
 # @noRd
-new_psl_snapshot <- function(rules, meta, rebuilt = FALSE) {
+new_psl_snapshot <- function(
+  rules,
+  meta,
+  rebuilt = FALSE,
+  request_url = NA_character_
+) {
   structure(
     list(
       rules = rules,
       meta = meta,
       identity = meta$checksum,
-      rebuilt = rebuilt
+      rebuilt = rebuilt,
+      request_url = request_url
     ),
     class = "psl_snapshot"
   )
