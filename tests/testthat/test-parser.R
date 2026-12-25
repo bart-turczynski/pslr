@@ -454,7 +454,8 @@ test_that("a path with a stray byte names no other file (#27)", {
   # In a C session, Windows drops the top bit of \xb1 and opened list1.dat.
   dir <- withr::local_tempdir()
   file.create(file.path(dir, "list1.dat"))
-  path <- file.path(dir, "list\xb1.dat")
+  # Not file.path(), which stops on such a byte in R 4.1.
+  path <- paste0(file.path(dir, "list"), "\xb1.dat")
   check <- function() {
     expect_false(psl_file_exists(path))
     # The message holds the byte, so a character match would fail on it.
