@@ -84,7 +84,8 @@ list is compared with the official download by the upstream commit and date
 that download names, because the official address adds those two lines and
 the checksums therefore never match. So the bundled list can be
 \code{"confirmed_current"} while \code{source_checksum} differs from \code{checksum}. A
-download without these lines is compared by checksum.
+download that differs from the bundled list in nothing but those lines is
+the same list too. A download without these lines is compared by checksum.
 }
 \examples{
 # The snapshot installed with the package:

@@ -77,19 +77,46 @@ psl_generation_name <- function(generation) {
   sprintf("%08d.rds", as.integer(generation))
 }
 
+# Is something at `dir` that cannot be listed: a folder without permission, or
+# another file in its place? `list.files()` reports both as an empty folder, and
+# "nothing here" must never stand for "cannot tell".
+psl_dir_unreadable <- function(dir) {
+  file.exists(dir) && (!dir.exists(dir) || file.access(dir, 5L) != 0L)
+}
+
 # Generation numbers of the published files in `dir`, ascending. Temporary and
 # unrelated files are dropped here, so no other helper has to know about them.
+# Generations start at one, so `00000000.rds` is such a file.
 psl_generation_numbers <- function(dir) {
   if (!dir.exists(dir)) {
     return(integer())
   }
   files <- list.files(dir, pattern = psl_generation_regex)
-  sort(as.integer(sub("\\.rds$", "", files)))
+  numbers <- as.integer(sub("\\.rds$", "", files))
+  sort(numbers[numbers >= 1L])
 }
 
 # ---------------------------------------------------------------------------
 # Reading
 # ---------------------------------------------------------------------------
+
+psl_check_is_record <- function(record) {
+  if (!is.list(record)) {
+    stop("A record must be a named list.", call. = FALSE)
+  }
+}
+
+# A record copied over another generation is an old answer under a new number.
+# A file that is no generation is read with `generation = NA`.
+psl_check_record_place <- function(record, generation) {
+  stamped <- record[["generation"]]
+  misplaced <- !is.na(generation) &&
+    !is.null(stamped) &&
+    !identical(stamped, generation)
+  if (misplaced) {
+    stop("A record must be stored under its own generation.", call. = FALSE)
+  }
+}
 
 # Classify one published generation file. `validate` is a strict validator from
 # the schema layer (or NULL to accept any list). The failure reason is coarse
@@ -105,23 +132,30 @@ psl_store_classify <- function(path, generation, validate) {
     message = NA_character_,
     record = NULL
   )
-  record <- tryCatch(readRDS(path), error = \(e) e, warning = \(w) w)
-  if (inherits(record, "condition")) {
+  # Wrapped, so that a stored condition object is not taken for a failed read.
+  read <- tryCatch(
+    list(value = readRDS(path)),
+    error = \(e) list(failure = conditionMessage(e)),
+    warning = \(w) list(failure = conditionMessage(w))
+  )
+  if (!is.null(read$failure)) {
     entry$reason <- "unreadable"
-    entry$message <- conditionMessage(record)
+    entry$message <- read$failure
     return(entry)
   }
-  problem <- if (is.null(validate)) {
-    if (!is.list(record)) simpleError("A record must be a named list.")
-  } else {
-    tryCatch(
-      {
+  record <- read$value
+  problem <- tryCatch(
+    {
+      if (is.null(validate)) {
+        psl_check_is_record(record)
+      } else {
         validate(record)
-        NULL
-      },
-      error = identity
-    )
-  }
+      }
+      psl_check_record_place(record, generation)
+      NULL
+    },
+    error = identity
+  )
   if (!is.null(problem)) {
     entry$reason <- if (inherits(problem, "pslr_newer_schema")) {
       "unsupported_schema"
@@ -160,7 +194,8 @@ psl_store_entries <- function(dir, validate = NULL) {
 #                               `record` is the greatest valid older one, and
 #                               callers must not present it as confirmed
 #                               current.
-#   * `status = "corrupt"`   -- generations exist but none of them is valid.
+#   * `status = "corrupt"`   -- generations exist but none of them is valid, or
+#                               the folder cannot be listed.
 #
 # `faults` describes every rejected generation, and `gaps` lists generation
 # numbers missing from the retained range (compaction trims a stream from the
@@ -176,7 +211,7 @@ psl_store_read <- function(dir, validate = NULL) {
   }
   faults <- lapply(entries[!ok], \(e) e[c("generation", "reason", "message")])
   status <- if (!length(entries)) {
-    "empty"
+    if (psl_dir_unreadable(dir)) "corrupt" else "empty"
   } else if (!any(ok)) {
     "corrupt"
   } else if (isTRUE(ok[[length(ok)]])) {

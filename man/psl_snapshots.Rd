@@ -64,8 +64,9 @@ reported through \code{integrity} rather than raised as an error.
 what a reference to an already pruned snapshot reports.}
 \item{\code{checksum_mismatch}}{The stored bytes cannot be the bytes the
 checksum names.}
-\item{\code{unknown_schema}}{The descriptor is unreadable, or was written by a
-release whose schema this one does not support.}
+\item{\code{unknown_schema}}{The descriptor is unreadable, states a size other
+than its verified bytes have, or was written by a release whose schema
+this one does not support.}
 }
 
 Descriptors are checked structurally; no list is reparsed, so an ordinary

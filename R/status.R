@@ -349,7 +349,7 @@ psl_status_source_scan <- function(checksum) {
   urls <- vapply(
     streams,
     function(dir) {
-      read <- psl_store_read(dir, validate_psl_source_state)
+      read <- psl_read_source_stream(dir)
       if (!identical(read$status, "ok")) {
         return(NA_character_)
       }
@@ -441,26 +441,46 @@ psl_status_claim <- function(inspected, source, now, interval) {
       )
     ))
   }
-  c(fields, list(state = psl_status_confirmed(inspected, fields)))
+  c(fields, psl_status_confirmed(inspected, fields))
 }
 
-# The states that a readable, unskewed source record can produce.
+# The states that a readable, unskewed source record can produce, with the
+# message `unknown` needs.
 psl_status_confirmed <- function(inspected, fields) {
-  switch(
-    psl_status_compare(inspected, fields$source_checksum),
-    newer = "update_available",
-    # The check saw a list from before this one, so it confirmed nothing.
-    older = "never_checked",
-    same = if (isTRUE(fields$check_due)) "check_due" else "confirmed_current"
+  observed <- fields$source_checksum
+  relation <- psl_status_compare(inspected, observed)
+  if (identical(relation, "unknown")) {
+    return(list(
+      state = "unknown",
+      message = if (psl_snapshot_is_newer(observed)) {
+        psl_newer_format_message()
+      } else {
+        psl_status_corrupt_message("the last downloaded list")
+      }
+    ))
+  }
+  list(
+    state = switch(
+      relation,
+      newer = "update_available",
+      # The check saw a list from before this one, so it confirmed nothing.
+      older = "never_checked",
+      same = if (isTRUE(fields$check_due)) "check_due" else "confirmed_current"
+    )
   )
 }
 
 # How the list last observed at a source relates to the inspected one: `same`,
-# `newer`, or `older`. Lists downloaded from one address are told apart by
-# checksum alone, and what the address served last is the newer one.
+# `newer`, `older`, or `unknown` when its stored copy cannot be trusted, since
+# an update is on offer only if it can be used. Lists downloaded from one
+# address are told apart by checksum alone, and what the address served last is
+# the newer one.
 psl_status_compare <- function(inspected, observed) {
   if (identical(observed, inspected$checksum)) {
     return("same")
+  }
+  if (!psl_snapshot_verified(observed)) {
+    return("unknown")
   }
   if (identical(inspected$kind, "bundled")) {
     return(psl_status_compare_bundled(observed))
@@ -469,18 +489,40 @@ psl_status_compare <- function(inspected, observed) {
 }
 
 # The bundled list comes from the upstream repository and the official address
-# adds two lines to it, so their checksums never match. The commit those lines
-# name decides whether it is the same list, and their date whether the download
-# is from before it. Without them only the checksums are left, and those differ.
+# adds two lines to it, so their checksums never match. It is the same list when
+# those lines name the same commit, or when nothing but those lines differs: the
+# address names the newest commit of the whole repository, which need not be the
+# one that last changed the list. Otherwise their date says whether the download
+# is from before the bundled list. Without them only the checksums are left, and
+# those differ.
 psl_status_compare_bundled <- function(observed) {
   meta <- pslr_bundled$meta
   seen <- psl_snapshot_provenance(observed)
-  if (!is.na(seen$commit) && identical(seen$commit, meta$commit)) {
+  named <- !is.na(seen$commit) && identical(seen$commit, meta$commit)
+  if (named || psl_is_bundled_text(observed)) {
     return("same")
   }
   earlier <- psl_as_time(seen$content_date) <
     psl_parse_list_date(meta$list_date)
   if (isTRUE(earlier)) "older" else "newer"
+}
+
+# Is this snapshot the bundled list, apart from the lines the official address
+# adds and the blank line they come with?
+psl_is_bundled_text <- function(checksum) {
+  text <- function(path) {
+    lines <- readLines(path, warn = FALSE)
+    added <- grepl("^// (VERSION|COMMIT): ", lines, useBytes = TRUE)
+    lines[!added & nzchar(lines, keepNA = FALSE)]
+  }
+  tryCatch(
+    identical(
+      text(psl_snapshot_bytes_path(checksum)),
+      text(psl_snapshots_bundled_path())
+    ),
+    error = \(e) FALSE,
+    warning = \(w) FALSE
+  )
 }
 
 # Combine the snapshot half and the source half into the resolved row fields.
@@ -563,7 +605,8 @@ psl_status_now <- function(now) {
 #' that download names, because the official address adds those two lines and
 #' the checksums therefore never match. So the bundled list can be
 #' `"confirmed_current"` while `source_checksum` differs from `checksum`. A
-#' download without these lines is compared by checksum.
+#' download that differs from the bundled list in nothing but those lines is
+#' the same list too. A download without these lines is compared by checksum.
 #'
 #' @param snapshot Which snapshot to inspect: `"active"` (the list active in
 #'   this session), `"cache"` (the snapshot `psl_use("cache")` would resolve
@@ -635,6 +678,9 @@ psl_status_headline <- function(x) {
         "A newer snapshot was downloaded for this source."
       }
     )
+  }
+  if (identical(x$state, "never_checked") && !is.na(x$checked_at)) {
+    return("The last check found an older list.")
   }
   psl_status_headlines[[x$state]]
 }

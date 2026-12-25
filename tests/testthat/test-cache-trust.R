@@ -100,6 +100,106 @@ test_that("a damaged newest selection never brings back an older list", {
   }
 })
 
+test_that("a damaged newest source record never brings back an older list", {
+  lists <- seed_trust_cache()
+  dir <- psl_source_stream_dir(trust_url)
+  damage_generations(dir, 2L)
+
+  # The older record would still be inside its courtesy window. A refresh that
+  # fails must not record it as the current one either.
+  withr::local_options(pslr.transport = function(...) {
+    stop(psl_refresh_transport_error("down", reason = "connect"))
+  })
+  before <- list.files(dir)
+  expect_error(psl_refresh(trust_url), class = "pslr_refresh_transport_error")
+  expect_identical(list.files(dir), before)
+  expect_identical(psl_status("cache")$state, "unknown")
+
+  transport <- local_fake_transport(
+    list(list(path = write_test_list("trust2.example")))
+  )
+  result <- psl_refresh(trust_url)
+  expect_identical(request_count(transport), 1L)
+  expect_identical(result$checksum, lists[[2L]])
+  expect_identical(psl_use("cache")$checksum, lists[[2L]])
+  expect_identical(psl_status("cache")$state, "confirmed_current")
+})
+
+test_that("a half-saved refresh over a damaged record keeps the newer one", {
+  lists <- seed_trust_cache()
+  dir <- psl_source_stream_dir(trust_url)
+  damage_generations(dir, 2L)
+  local_fake_transport(list(list(path = write_test_list("trust3.example"))))
+  withr::local_options(pslr.publish_interrupt = function(at) {
+    if (identical(at, "selection")) stop("No space left on device")
+  })
+  expect_error(
+    psl_refresh(trust_url),
+    class = "pslr_refresh_publication_error"
+  )
+  # The list just downloaded is what the source has, not the oldest one.
+  current <- psl_read_source_state(trust_url)$record$checksum
+  expect_false(current %in% lists)
+  expect_identical(psl_cache_selection()$checksum, lists[[2L]])
+})
+
+test_that("a record in the wrong place, or with a field twice, is damage", {
+  other <- "https://other.test/list.dat"
+  cases <- list(
+    "older selection over the newest" = \() {
+      dir <- psl_selection_stream_dir()
+      file.copy(
+        file.path(dir, psl_generation_name(1L)),
+        file.path(dir, psl_generation_name(2L)),
+        overwrite = TRUE
+      )
+    },
+    "a field twice" = \() {
+      path <- file.path(psl_selection_stream_dir(), psl_generation_name(2L))
+      old <- readRDS(
+        file.path(psl_selection_stream_dir(), psl_generation_name(1L))
+      )
+      saveRDS(c(old["checksum"], readRDS(path)), path)
+    },
+    "a stored condition" = \() {
+      path <- file.path(psl_selection_stream_dir(), psl_generation_name(2L))
+      saveRDS(structure(42L, class = "condition"), path)
+    }
+  )
+  for (what in names(cases)) {
+    seed_trust_cache()
+    cases[[what]]()
+    expect_error(psl_use("cache"), "PSL cache is corrupt", info = what)
+    expect_identical(psl_status("cache")$state, "unknown", info = what)
+  }
+
+  seed_trust_cache()
+  local_fake_transport(list(list(path = write_test_list("other.example"))))
+  psl_refresh(other)
+  file.copy(
+    file.path(psl_source_stream_dir(other), psl_generation_name(1L)),
+    file.path(psl_source_stream_dir(trust_url), psl_generation_name(1L)),
+    overwrite = TRUE
+  )
+  unlink(file.path(psl_source_stream_dir(trust_url), psl_generation_name(2L)))
+  expect_identical(psl_read_source_state(trust_url)$status, "corrupt")
+})
+
+test_that("a file that is no generation, or in place of a stream, is safe", {
+  lists <- seed_trust_cache()
+  dir <- psl_selection_stream_dir()
+  file.create(file.path(dir, "00000000.rds"))
+  expect_identical(psl_use("cache")$checksum, lists[[2L]])
+
+  unlink(dir, recursive = TRUE)
+  writeLines("not a folder", dir)
+  expect_error(psl_use("cache"), "PSL cache is corrupt")
+  expect_identical(psl_status("cache")$state, "unknown")
+  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+  local_no_request()
+  expect_error(psl_refresh(trust_url), class = "pslr_refresh_publication_error")
+})
+
 test_that("a selection stream with no readable record is repaired as well", {
   lists <- seed_trust_cache()
   damage_generations(psl_selection_stream_dir(), 1:2)

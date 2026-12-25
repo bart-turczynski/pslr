@@ -544,9 +544,11 @@ validated `200` or a usable `304` may *establish* remote freshness.
 - compares lists downloaded from one address by checksum, where a different one
   is newer. The bundled list is compared with the official download by the
   `COMMIT` and `VERSION` lines that only the download carries: the same commit is
-  the same list, and a download dated before the bundled list is no update and
-  leaves it `never_checked`. A missing or malformed line leaves the checksum to
-  decide;
+  the same list, and so is a download with nothing else but those lines
+  different, because `COMMIT` names the newest commit of the whole upstream
+  repository. A download dated before the bundled list is no update and leaves
+  it `never_checked`. A missing or malformed line leaves the checksum to decide;
+- reports `unknown` when the stored copy of that download cannot be trusted;
 - never derives `update_available` from elapsed time. Elapsed time alone is
   `check_due`, which is advice about local knowledge, not evidence about
   upstream;
@@ -716,15 +718,18 @@ layout is not by itself acceptance evidence.
   usable.
 - A corrupt cache is never selected automatically; `psl_use("cache")` reports
   the validation failure, and `psl_status()` reports `unknown` with remediation
-  instead of raising. A damaged record never makes an older record current.
+  instead of raising. A damaged record never makes an older record current: a
+  refresh does not skip on the older one, and does not record a failed attempt
+  on top of the damage.
 - A record with a higher schema version than this pslr supports was written by a
   newer pslr. It is not damage: pslr never replaces it and never appends to its
   stream. `psl_refresh()` stops before any request with a
   `pslr_refresh_schema_error`, and every message about it says to update pslr.
 - A failed refresh never advances `checked_at`, `retrieved_at`, the source
   checksum, or the selected cache generation.
-- Every published selection and source-state generation points only to a
-  resolvable, verified snapshot; published generation files are never
+- Every reference a published selection or source-state generation adds is to a
+  resolvable, verified snapshot (the record of a failed attempt repeats the
+  reference before it); published generation files are never
   overwritten, so an interrupted commit exposes either the prior generation or a
   complete new one on both POSIX and Windows.
 - No partial vector results are returned when `invalid = "error"`.

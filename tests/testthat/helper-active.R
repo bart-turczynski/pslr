@@ -126,6 +126,8 @@ folder_state <- function(dir) {
     list.files(dir, recursive = TRUE, all.files = TRUE, include.dirs = TRUE),
     method = "radix"
   )
+  # The folder itself, whose time shows a file that came and went.
+  paths <- c(".", paths)
   info <- file.info(file.path(dir, paths), extra_cols = FALSE)
   md5 <- rep(NA_character_, length(paths))
   md5[!info$isdir] <- tools::md5sum(file.path(dir, paths[!info$isdir]))

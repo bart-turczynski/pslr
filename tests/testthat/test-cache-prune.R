@@ -490,3 +490,58 @@ test_that("refresh still works after a prune", {
   expect_identical(psl_use("cache")$source, "cache")
   expect_gt(request_count(state), 1L)
 })
+
+test_that("nothing is pruned while anything is in a newer format", {
+  newer <- list(
+    descriptor = \(stale) {
+      saveRDS(list(schema_version = 2L), psl_snapshot_descriptor_path(stale))
+    },
+    "buried selection" = \(stale) {
+      path <- file.path(psl_selection_stream_dir(), psl_generation_name(1L))
+      saveRDS(list(schema_version = 2L), path)
+    }
+  )
+  for (what in names(newer)) {
+    local_pslr_clean()
+    stale <- publish_prune_bytes()
+    selected <- publish_prune_bytes()
+    publish_prune_selection(stale)
+    publish_prune_selection(selected)
+    seed_old_cache(psl_cache_dir())
+    newer[[what]](stale)
+    psl_with_publish_lock(NULL)
+    before <- folder_state(psl_cache_dir())
+    expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L, info = what)
+    after <- folder_state(psl_cache_dir())
+    expect_identical(after[c("path", "md5")], before[c("path", "md5")])
+  }
+})
+
+test_that("a source folder that cannot be listed protects every snapshot", {
+  skip_on_os("windows")
+  local_pslr_clean()
+  stale <- publish_prune_bytes()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  # A file where the folder of all sources belongs, which root cannot list
+  # either.
+  writeLines("not a folder", file.path(psl_cache_dir(), "sources"))
+  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+  expect_true(all(snapshot_pair_exists(stale)))
+})
+
+test_that("a leftover that stores the selected list survives", {
+  skip_on_os("windows")
+  local_pslr_clean()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  old <- seed_old_cache(psl_cache_dir())
+  stored <- psl_snapshot_bytes_path(selected)
+  file.copy(stored, old[["dat"]], overwrite = TRUE)
+  unlink(stored)
+  file.symlink(old[["dat"]], stored)
+
+  removed <- psl_cache_prune(keep = 0L)
+  expect_identical(removed$bytes_path, old[["marker"]])
+  expect_true(psl_snapshot_verified(selected))
+})

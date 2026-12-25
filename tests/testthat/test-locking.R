@@ -202,6 +202,19 @@ test_that("a cache folder that cannot be written fails without a wait", {
   expect_identical(readLines(file), "not a folder")
 })
 
+test_that("a lock left behind in a folder that cannot be written is no wait", {
+  local_pslr_clean()
+  locked <- psl_lock_path(psl_publish_lock_name)
+  dir.create(locked, recursive = TRUE)
+  local_mocked_bindings(psl_lock_dir_problem = \() "reason")
+  withr::local_options(pslr.lock_sleep = \(seconds) stop("waited"))
+  expect_error(
+    psl_with_publish_lock("never"),
+    "cannot be written: reason",
+    class = "pslr_lock_unavailable"
+  )
+})
+
 test_that("a lock released at the wrong moment is still only busy", {
   # The create fails and the lock is gone right after, which looks like a
   # folder that cannot be written. The folder can, so the wait goes on.

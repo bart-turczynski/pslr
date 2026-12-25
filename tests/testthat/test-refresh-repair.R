@@ -32,6 +32,11 @@ test_that("a refresh replaces a damaged descriptor", {
       record$schema_version <- 0L
       saveRDS(record, path)
     },
+    "another size" = \(path) {
+      record <- readRDS(path)
+      record$size <- 0L
+      saveRDS(record, path)
+    },
     "other bytes" = \(path) {
       record <- readRDS(path)
       record$checksum <- paste0("sha256:", strrep("0", 64L))
@@ -163,6 +168,49 @@ test_that("a list that cannot be saved is a publication error, and recorded", {
     expect_identical(psl_cache_selection()$checksum, second$checksum)
     expect_identical(repair_attempt(), second$outcome)
   }
+})
+
+test_that("damage that cannot be replaced is never reported as a success", {
+  checksum <- seed_repair()
+  bytes <- psl_snapshot_bytes_path(checksum)
+  unlink(bytes)
+  dir.create(bytes)
+  local_fake_transport(list(list(path = write_test_list("first.example"))))
+  expect_error(
+    psl_refresh(repair_url, force = TRUE),
+    "Could not replace the damaged list",
+    class = "pslr_refresh_publication_error"
+  )
+})
+
+test_that("a failed repair is recorded as well", {
+  checksum <- seed_repair()
+  writeLines("damaged", psl_snapshot_descriptor_path(checksum))
+  local_fake_transport(list(list(path = write_test_list("first.example"))))
+  withr::local_options(pslr.publish_interrupt = function(at) {
+    if (identical(at, "descriptor")) stop("No space left on device")
+  })
+  expect_error(
+    psl_refresh(repair_url),
+    class = "pslr_refresh_publication_error"
+  )
+  expect_identical(repair_attempt(), "publication_error")
+})
+
+test_that("a cached list this version cannot parse is a classed error", {
+  # An older pslr accepted a rule that this one refuses.
+  local_pslr_clean()
+  path <- write_test_list("!com")
+  local_mocked_bindings(psl_accept_body = \(response, ...) response$body_path)
+  local_fake_transport(list(list(path = path)))
+  psl_refresh(repair_url)
+  before <- psl_version()
+  expect_error(
+    psl_refresh(repair_url, activate = TRUE),
+    class = "pslr_refresh_validation_error"
+  )
+  expect_error(psl_use("cache"), "at least two labels")
+  expect_identical(psl_version(), before)
 })
 
 test_that("a skip that cannot be saved is a publication error as well", {

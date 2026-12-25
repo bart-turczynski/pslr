@@ -275,6 +275,9 @@ psl_validate_record <- function(x, fields, version, what) {
     stop(sprintf("A %s must be a named list.", what), call. = FALSE)
   }
   psl_check_schema_version(x[["schema_version"]], version, what)
+  if (anyDuplicated(names(x))) {
+    stop(sprintf("A %s names a field twice.", what), call. = FALSE)
+  }
   missing <- setdiff(names(fields), names(x))
   if (length(missing)) {
     stop(

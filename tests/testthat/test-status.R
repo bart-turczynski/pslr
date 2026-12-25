@@ -395,6 +395,7 @@ test_that("only a download newer than the bundled list is an update", {
   older <- status_after_download(spell(bundled_at - 1), other)
   expect_identical(older$state, "never_checked")
   expect_not_called_outdated(older)
+  expect_match(status_lines(older), "The last check found an older list")
   expect_match(status_lines(older), "Run\\s+psl_refresh\\(\\)\\s+to\\s+check")
   # The date is enough on its own.
   older <- status_after_download(spell(bundled_at - 1))
@@ -495,7 +496,7 @@ test_that("a list saved without its date and commit is read for them", {
     checked_at = psl_format_time(status_now - 86400)
   )
   dated <- function() {
-    row <- psl_snapshots()
+    row <- psl_snapshots(verify = TRUE)
     row$content_date[row$checksum == checksum]
   }
   expect_identical(psl_status("cache", now = status_now)$content_date, at)
@@ -505,17 +506,86 @@ test_that("a list saved without its date and commit is read for them", {
     "never_checked"
   )
 
-  # Changed bytes are not the list that was saved, so they say nothing -- and
-  # the same number of bytes hides the change from a size check.
+  # Changed bytes are not the list that was saved, so they say nothing. The
+  # inventory notices the same number of them only when asked to verify.
   bytes <- psl_snapshot_bytes_path(checksum)
   writeLines(sub("2020-01", "2030-01", readLines(bytes), fixed = TRUE), bytes)
   expect_true(is.na(dated()))
-  expect_identical(
-    psl_status("bundled", now = status_now)$state,
-    "update_available"
-  )
+  expect_identical(psl_status("bundled", now = status_now)$state, "unknown")
   unlink(bytes)
   expect_true(is.na(dated()))
+  expect_identical(psl_status("bundled", now = status_now)$state, "unknown")
+})
+
+test_that("the bundled list under a later upstream commit is the same list", {
+  # The official address names the newest commit of the upstream repository,
+  # which need not have touched the list.
+  local_pslr_clean()
+  bundled <- readBin(bundled_dat_path(), "raw", file.size(bundled_dat_path()))
+  state_of <- function(header, extra = character()) {
+    path <- withr::local_tempfile(fileext = ".dat")
+    con <- file(path, open = "wb")
+    writeLines(header, con, sep = "\n")
+    writeBin(bundled, con)
+    writeLines(extra, con, sep = "\n")
+    close(con)
+    checksum <- psl_with_publish_lock(psl_publish_snapshot(path))$checksum
+    publish_status_source(
+      checksum,
+      checked_at = psl_format_time(status_now - 86400)
+    )
+    psl_status("bundled", now = status_now)$state
+  }
+  header <- c(
+    "// VERSION: 2026-09-07_00-00-00_UTC",
+    paste0("// COMMIT: ", strrep("0a", 20L)),
+    ""
+  )
+  expect_identical(state_of(header), "confirmed_current")
+  expect_identical(state_of(header, "// one more line"), "update_available")
+})
+
+test_that("a damaged copy of the last download makes no claim about it", {
+  damage <- list(
+    descriptor = \(checksum) {
+      writeLines("not an rds file", psl_snapshot_descriptor_path(checksum))
+    },
+    bytes = \(checksum) {
+      writeLines("// changed", psl_snapshot_bytes_path(checksum))
+    },
+    folder = \(checksum) {
+      unlink(psl_snapshot_bytes_path(checksum))
+      dir.create(psl_snapshot_bytes_path(checksum))
+    }
+  )
+  for (what in names(damage)) {
+    local_pslr_clean()
+    checksum <- publish_status_bytes("// newer bytes\n")
+    publish_status_source(
+      checksum,
+      checked_at = psl_format_time(status_now - 86400)
+    )
+    expect_identical(
+      psl_status("bundled", now = status_now)$state,
+      "update_available"
+    )
+    damage[[what]](checksum)
+    status <- psl_status("bundled", now = status_now)
+    expect_identical(status$state, "unknown", info = what)
+    expect_match(status$message, "could not read the last downloaded list")
+    expect_s3_class(psl_snapshots(), "psl_snapshots")
+    expect_s3_class(psl_snapshots(verify = TRUE), "psl_snapshots")
+  }
+  local_pslr_clean()
+  checksum <- publish_status_bytes("// newer bytes\n")
+  publish_status_source(
+    checksum,
+    checked_at = psl_format_time(status_now - 86400)
+  )
+  saveRDS(list(schema_version = 2L), psl_snapshot_descriptor_path(checksum))
+  status <- psl_status("bundled", now = status_now)
+  expect_identical(status$state, "unknown")
+  expect_match(status$message, "Update pslr")
 })
 
 test_that("inspection writes nothing to the cache directory", {

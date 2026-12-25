@@ -582,13 +582,14 @@ removed. Ref: `R/refresh.R`, `R/prune.R`; PRD §7.4. Status: **accepted**
 **Decision.** A stored record whose `schema_version` is a whole number above the
 one this pslr supports was written by a newer pslr. pslr never replaces such a
 record and never appends to its stream. `psl_refresh()` looks at the selection,
-at the source it was asked for and at the list that source named last, and stops before it takes a lock or makes a
-request, with a `pslr_refresh_schema_error` that says to update pslr. It looks
-again under the source lock and under the publish lock. `psl_use("cache")` and
+at the source it was asked for and at the list that source named last, and stops
+before it takes a lock or makes a request, with a `pslr_refresh_schema_error`
+that says to update pslr. It looks again under the source lock and under the
+publish lock. `psl_use("cache")` and
 `psl_diff("cache")` give the same message when the newest selection is the newer
 one; `psl_status()` reports `unknown` with it; `psl_cache_prune()` deletes
-nothing. A snapshot descriptor in a newer format is a stored record like the
-others and gets the same answers. Any other unsupported version is damage, which
+nothing when anything in the cache is in a newer format. A snapshot descriptor
+in a newer format is a stored record like the others and gets the same answers. Any other unsupported version is damage, which
 a refresh repairs.
 
 **Context.** Two versions of pslr can share one cache, for example from two R

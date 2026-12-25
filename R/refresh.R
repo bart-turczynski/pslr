@@ -49,11 +49,17 @@ psl_source_checksum <- function(path) {
   paste0("sha256:", psl_sha256_file(path))
 }
 
-# Do these bytes match a checksum? `expected` is an identity the caller already
-# validated, so a value that is not one is a caller bug, and errors rather than
-# reading as a mismatch.
+# Do these bytes match a checksum? Bytes that cannot be read do not. `expected`
+# is an identity the caller already validated, so a value that is not one is a
+# caller bug, and errors rather than reading as a mismatch.
 psl_verify_checksum <- function(path, expected) {
-  identical(psl_source_checksum(path), psl_checksum_id(expected))
+  identity <- psl_checksum_id(expected)
+  found <- tryCatch(
+    psl_source_checksum(path),
+    error = \(e) NULL,
+    warning = \(w) NULL
+  )
+  identical(found, identity)
 }
 
 # Validate, parse, and index a PSL source file under the runtime normalizer.
@@ -130,9 +136,16 @@ psl_official_url <- "https://publicsuffix.org/list/public_suffix_list.dat"
 
 # The current source-state record, or NULL when this source has never been
 # refreshed (or its whole stream is unreadable, which is the same thing for a
-# freshness claim: nothing local can be trusted to confirm anything).
+# freshness claim: nothing local can be trusted to confirm anything). An older
+# record behind damage still names bytes and a validator worth sending, but its
+# courtesy window says nothing: skipping on it would select its older list.
 psl_current_source_state <- function(request_url) {
-  psl_read_source_state(request_url)$record
+  read <- psl_read_source_state(request_url)
+  state <- read$record
+  if (!is.null(state) && !identical(psl_store_trust(read), "ok")) {
+    state$next_check_at <- NA_character_
+  }
+  state
 }
 
 # Where a response body is staged: inside the cache directory, so publication
@@ -205,6 +218,22 @@ psl_refresh_engine <- function(plan, state) {
     checksum = plan$checksum
   )
   new_psl_engine(new_psl_snapshot(rules, meta))
+}
+
+# The same, with a list that cannot be read or parsed as a classed error. Fresh
+# bytes were parsed when they were accepted, so this is a cached list that an
+# older pslr accepted and this one does not. The parser's own message can quote
+# the list, so it stays out, as it does for a response body.
+psl_refresh_engine_classed <- function(plan, state) {
+  tryCatch(
+    psl_refresh_engine(plan, state),
+    error = function(cnd) {
+      stop(psl_refresh_validation_error(
+        "Refresh failed: this pslr cannot use the cached list of this source.",
+        request_url = plan$request_url
+      ))
+    }
+  )
 }
 
 # Commit one plan. A skip observed nothing, so it appends no source-state
@@ -280,7 +309,7 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
     now = now,
     force = force
   )
-  engine <- if (activate) psl_refresh_engine(plan, state) else NULL
+  engine <- if (activate) psl_refresh_engine_classed(plan, state) else NULL
   psl_commit_plan_classed(request_url, plan)
   if (!is.null(engine)) {
     psl_activate_engine(engine)
@@ -293,6 +322,13 @@ psl_refresh_locked <- function(request_url, ..., now, force, activate) {
   psl_check_empty_dots(...)
   psl_refuse_newer_cache(request_url)
   state <- psl_current_source_state(request_url)
+  # Asked together with reading `state`. Over a damaged stream `state` is an
+  # older record at best, and recording a failure would carry it forward and
+  # make it the current one.
+  damaged <- identical(
+    psl_store_trust(psl_read_source_state(request_url)),
+    "damaged"
+  )
   withCallingHandlers(
     psl_refresh_commit(
       request_url,
@@ -302,7 +338,9 @@ psl_refresh_locked <- function(request_url, ..., now, force, activate) {
       activate = activate
     ),
     pslr_refresh_error = function(cnd) {
-      psl_record_failed_attempt(request_url, state, cnd, now)
+      if (!damaged) {
+        psl_record_failed_attempt(request_url, state, cnd, now)
+      }
     }
   )
 }

@@ -82,8 +82,8 @@ psl_snapshot_is_newer <- function(checksum) {
 # each `NA` when unknown. The descriptor records both. One published by pslr
 # 1.2.x records neither, and a readable descriptor is never rewritten, so they
 # are read from the stored list -- once its bytes are proven to be the bytes
-# that were published.
-psl_snapshot_provenance <- function(checksum) {
+# that were published, or, with `verify = FALSE`, are at least as many.
+psl_snapshot_provenance <- function(checksum, verify = TRUE) {
   unknown <- list(content_date = NA_character_, commit = NA_character_)
   descriptor <- psl_read_snapshot_descriptor(checksum)
   if (is.null(descriptor)) {
@@ -94,17 +94,32 @@ psl_snapshot_provenance <- function(checksum) {
     return(recorded)
   }
   bytes <- psl_snapshot_bytes_path(checksum)
-  if (!file.exists(bytes) || !psl_verify_checksum(bytes, checksum)) {
+  trusted <- if (verify) {
+    psl_verify_checksum(bytes, checksum)
+  } else {
+    psl_snapshot_size_matches(bytes, descriptor)
+  }
+  if (!trusted) {
     return(unknown)
   }
-  psl_read_list_header(bytes)
+  tryCatch(
+    psl_read_list_header(bytes),
+    error = \(e) unknown,
+    warning = \(w) unknown
+  )
+}
+
+# Are the stored bytes as many as their descriptor says?
+psl_snapshot_size_matches <- function(bytes, descriptor) {
+  isTRUE(file.size(bytes) == descriptor$size)
 }
 
 # Classify a published snapshot without reparsing the list: `ok`, `missing`
 # (bytes or descriptor absent), `checksum_mismatch` (bytes present but not the
 # bytes the name claims), or `unknown_schema` (a descriptor this release cannot
-# validate). `verify = FALSE` skips the rehash, which is the cheap check a
-# publication guard needs.
+# validate, or one that states another size than its verified bytes have).
+# `verify = FALSE` skips the rehash, which is the cheap check a publication
+# guard needs.
 psl_snapshot_integrity <- function(checksum, verify = FALSE) {
   identity <- psl_checksum_id(checksum)
   bytes <- psl_snapshot_bytes_path(identity)
@@ -112,13 +127,17 @@ psl_snapshot_integrity <- function(checksum, verify = FALSE) {
   if (!file.exists(bytes) || !file.exists(descriptor)) {
     return("missing")
   }
-  if (is.null(psl_read_snapshot_descriptor(identity))) {
+  record <- psl_read_snapshot_descriptor(identity)
+  if (is.null(record)) {
     return("unknown_schema")
   }
-  if (verify && !psl_verify_checksum(bytes, identity)) {
+  if (!verify) {
+    return("ok")
+  }
+  if (!psl_verify_checksum(bytes, identity)) {
     return("checksum_mismatch")
   }
-  "ok"
+  if (psl_snapshot_size_matches(bytes, record)) "ok" else "unknown_schema"
 }
 
 # Is this checksum safe to reference from a published record?
@@ -281,6 +300,12 @@ psl_publish_snapshot_bytes <- function(path, checksum = NULL) {
       return(identity)
     }
     unlink(target)
+    if (file.exists(target)) {
+      stop(
+        sprintf("Could not replace the damaged list at %s", target),
+        call. = FALSE
+      )
+    }
   }
   staged <- psl_stage_into_snapshots(path)
   on.exit(unlink(staged), add = TRUE)
@@ -336,7 +361,7 @@ psl_publish_snapshot_descriptor <- function(
   }
   psl_refuse_newer_snapshot(identity)
   existing <- psl_read_snapshot_descriptor(identity)
-  if (!is.null(existing)) {
+  if (!is.null(existing) && psl_snapshot_size_matches(bytes, existing)) {
     return(existing)
   }
   record <- new_psl_snapshot_descriptor(
@@ -394,12 +419,16 @@ psl_publish_snapshot <- function(
 
 # Append one source-state generation. `...` is forwarded to the constructor, so
 # a misspelled field is rejected there rather than silently dropped. A non-`NA`
-# `checksum` must already resolve to a published snapshot.
+# `checksum` must already resolve to a published snapshot, unless the current
+# record names it too: a failed attempt to repair that snapshot is recorded
+# without a claim about it that was not already there.
 psl_publish_source_state <- function(request_url, ...) {
   psl_lock_assert_held(psl_publish_lock_name, "Publishing source state")
   fields <- list(...)
   checksum <- fields$checksum
-  if (is.character(checksum) && length(checksum) == 1L && !is.na(checksum)) {
+  held <- psl_read_source_state(request_url)$record$checksum
+  named <- is.character(checksum) && length(checksum) == 1L && !is.na(checksum)
+  if (named && !identical(checksum, held)) {
     psl_require_publishable(checksum, "source state")
   }
   psl_publish_checkpoint("source_state")
@@ -466,7 +495,18 @@ psl_cache_selection <- function() {
 }
 
 psl_read_source_state <- function(request_url) {
-  psl_store_read(psl_source_stream_dir(request_url), validate_psl_source_state)
+  psl_read_source_stream(psl_source_stream_dir(request_url))
+}
+
+# One source stream, by its folder. The folder is named after the source, so a
+# record of another source in it is damage, not knowledge about this one.
+psl_read_source_stream <- function(dir) {
+  psl_store_read(dir, function(x) {
+    validate_psl_source_state(x)
+    if (!identical(psl_source_stream_name(x$request_url), basename(dir))) {
+      stop("A source record is stored under another source.", call. = FALSE)
+    }
+  })
 }
 
 # ---------------------------------------------------------------------------

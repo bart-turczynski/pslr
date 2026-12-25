@@ -133,7 +133,7 @@ psl_snapshots_source_index <- function() {
     return(list(checksum = character(), current = logical()))
   }
   entries <- lapply(list.dirs(root, recursive = FALSE), function(dir) {
-    read <- psl_store_read(dir, validate_psl_source_state)
+    read <- psl_read_source_stream(dir)
     usable <- read$status %in%
       c("ok", "recovered") &&
       psl_valid_sha256_ref(read$record$checksum)
@@ -231,7 +231,7 @@ psl_snapshots_cache_location <- function(checksum, verify) {
   list(
     path = if (present) bytes else NA_character_,
     size = if (present) as.integer(file.size(bytes)) else descriptor$size,
-    content_date = psl_snapshot_provenance(checksum)$content_date,
+    content_date = psl_snapshot_provenance(checksum, verify)$content_date,
     first_retrieved_at = descriptor$first_retrieved_at,
     origin_url = descriptor$origin_url,
     normalization_profile = descriptor$normalization_profile,
@@ -379,8 +379,9 @@ psl_snapshots_row <- function(checksum, ctx) {
 #'     what a reference to an already pruned snapshot reports.}
 #'   \item{`checksum_mismatch`}{The stored bytes cannot be the bytes the
 #'     checksum names.}
-#'   \item{`unknown_schema`}{The descriptor is unreadable, or was written by a
-#'     release whose schema this one does not support.}
+#'   \item{`unknown_schema`}{The descriptor is unreadable, states a size other
+#'     than its verified bytes have, or was written by a release whose schema
+#'     this one does not support.}
 #' }
 #'
 #' Descriptors are checked structurally; no list is reparsed, so an ordinary
