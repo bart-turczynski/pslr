@@ -19,32 +19,6 @@
 #      change.
 
 # ---------------------------------------------------------------------------
-# Logical identity
-# ---------------------------------------------------------------------------
-
-# The marker that a rule kind prefixes onto its canonical labels. Shared by the
-# strip and rebuild directions so they can never disagree.
-psl_diff_markers <- c(normal = "", wildcard = "*.", exception = "!")
-
-# Canonical labels with the leading wildcard or exception marker removed -- the
-# logical identity a diff row is keyed on. This is exactly the `canonical_key`
-# the parser records, recovered from a rule table that carries only the marked
-# `canonical_rule`.
-psl_diff_strip_marker <- function(canonical_rule, kind) {
-  out <- canonical_rule
-  wildcard <- kind == "wildcard"
-  exception <- kind == "exception"
-  out[wildcard] <- substr(out[wildcard], 3L, nchar(out[wildcard]))
-  out[exception] <- substr(out[exception], 2L, nchar(out[exception]))
-  out
-}
-
-# The inverse: canonical rule text for canonical labels under a rule kind.
-psl_diff_add_marker <- function(canonical_key, kind) {
-  paste0(unname(psl_diff_markers[kind]), canonical_key)
-}
-
-# ---------------------------------------------------------------------------
 # Resolving one side
 # ---------------------------------------------------------------------------
 
@@ -102,7 +76,7 @@ psl_diff_table_column <- function(x, column, arg, values = NULL) {
 # A rule kind and its canonical rule text must agree about the marker, or the
 # logical identity recovered from the text would silently be wrong.
 psl_diff_check_markers <- function(canonical_rule, kind, arg) {
-  expected <- unname(psl_diff_markers[kind])
+  expected <- unname(psl_rule_markers[kind])
   actual <- substr(canonical_rule, 1L, nchar(expected))
   starred <- expected == "" & grepl("^([*]|!)", canonical_rule)
   bad <- which(actual != expected | starred)
@@ -122,6 +96,36 @@ psl_diff_check_markers <- function(canonical_rule, kind, arg) {
     )
   }
   invisible(NULL)
+}
+
+# Refuse the first row `bad` marks, quoting its rule.
+psl_diff_check_rows <- function(bad, canonical_rule, arg, detail) {
+  if (any(bad)) {
+    i <- which(bad)[[1L]]
+    psl_diff_abort(
+      arg,
+      sprintf("row %d has rule \"%s\", %s.", i, canonical_rule[[i]], detail)
+    )
+  }
+  invisible(NULL)
+}
+
+# The canonical labels of a table's rules: what the parser records as
+# `canonical_key`, and what a diff row is keyed on. Refuses what the parser
+# refuses. The parser itself is not used, because it works rule by rule and
+# would add more than a second.
+psl_diff_table_keys <- function(canonical_rule, kind, arg) {
+  psl_diff_check_markers(canonical_rule, kind, arg)
+  key <- punycoder::host_normalize(psl_strip_marker(canonical_rule, kind))
+  check <- \(bad, detail) psl_diff_check_rows(bad, canonical_rule, arg, detail)
+  check(is.na(key), "which could not be canonicalized")
+  # The normalizer keeps a final dot, because in a host name it is legal.
+  check(endsWith(key, "."), "which ends with a dot")
+  check(
+    kind == "exception" & !grepl(".", key, fixed = TRUE),
+    "but an exception rule needs at least two labels"
+  )
+  key
 }
 
 # Turn a `psl_rules()`-shaped table into the internal rule table the diff
@@ -146,27 +150,14 @@ psl_diff_table_rules <- function(x, arg) {
     c("normal", "wildcard", "exception")
   )
   section <- psl_diff_table_column(x, "section", arg, c("icann", "private"))
-  psl_diff_check_markers(canonical_rule, kind, arg)
-
-  key <- punycoder::host_normalize(psl_diff_strip_marker(canonical_rule, kind))
-  if (anyNA(key)) {
-    i <- which(is.na(key))[[1L]]
-    psl_diff_abort(
-      arg,
-      sprintf(
-        "row %d has rule \"%s\", which could not be canonicalized.",
-        i,
-        canonical_rule[[i]]
-      )
-    )
-  }
+  key <- psl_diff_table_keys(canonical_rule, kind, arg)
 
   rules <- data.frame(
     line = seq_along(key),
     raw = raw,
     section = section,
     kind = kind,
-    canonical_rule = psl_diff_add_marker(key, kind),
+    canonical_rule = psl_add_marker(key, kind),
     canonical_key = key,
     labels = lengths(strsplit(key, ".", fixed = TRUE)) +
       (kind == "wildcard"),
