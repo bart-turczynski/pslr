@@ -342,10 +342,15 @@ psl_lock_sign <- function(path) {
 #
 # Only what pslr writes is deleted, by name and never recursively. Where the
 # lock is a link, looking inside would show the files of another folder, so only
-# the link goes: `unlink()` does not follow one.
+# the link goes. Another session can put its own lock there meanwhile, and that
+# call does not delete a folder with a token in it. On Windows only `unlink()`
+# deletes a link to a folder; it does not follow one.
 psl_lock_remove <- function(path, tokens) {
   if (psl_lock_is_link(path)) {
-    psl_unlink(path, recursive = TRUE)
+    psl_lock_delete(path)
+    if (.Platform$OS.type == "windows" && psl_lock_is_link(path)) {
+      psl_unlink(path, recursive = TRUE)
+    }
     return(!psl_lock_is_link(path))
   }
   if (!all(tokens %in% list.files(path))) {
@@ -377,8 +382,11 @@ psl_lock_is_symlink <- function(path) {
 psl_lock_delete_folder <- function(path) {
   psl_lock_delete(path)
   # The call above deletes no folder on Windows, where only this check is left.
-  if (.Platform$OS.type == "windows" && !length(list.files(path))) {
-    psl_unlink(path, recursive = TRUE)
+  if (.Platform$OS.type == "windows") {
+    present <- list.files(path, all.files = TRUE, no.. = TRUE)
+    if (!length(present)) {
+      psl_unlink(path, recursive = TRUE)
+    }
   }
   !dir.exists(path)
 }
@@ -411,9 +419,11 @@ psl_lock_age <- function(path) {
   as.numeric(difftime(psl_now(), mtime, units = "secs"))
 }
 
+# Too old, or dated so far in the future that the clock was wrong when it was
+# taken: such a lock would hold until that day comes.
 psl_lock_is_stale <- function(path) {
   age <- psl_lock_age(path)
-  !is.na(age) && age >= psl_lock_stale_after()
+  !is.na(age) && abs(age) >= psl_lock_stale_after()
 }
 
 # Drop a lock artifact that is older than the staleness horizon. Returns TRUE

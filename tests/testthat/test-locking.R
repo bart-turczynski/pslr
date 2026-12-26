@@ -518,6 +518,33 @@ test_that("a link to nothing does not keep a lock busy (#30)", {
   expect_false(psl_lock_reclaim_stale(psl_lock_path("absent")))
 })
 
+test_that("a lock that takes the place of a link stays (#30)", {
+  local_lock_cache()
+  path <- psl_lock_path("publish")
+  token <- file.path(path, fake_token("other"))
+  # Another session removes the link after this one saw it, and takes the lock.
+  local_mocked_bindings(psl_lock_is_link = function(path) {
+    dir.create(path, showWarnings = FALSE, recursive = TRUE)
+    file.create(token)
+    TRUE
+  })
+  psl_lock_remove(path, character())
+  expect_true(file.exists(token))
+})
+
+test_that("a lock dated in the future does not hold until then (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  Sys.setFileTime(path, Sys.time() + 600)
+  expect_null(psl_lock_acquire("publish"))
+  Sys.setFileTime(path, Sys.time() + 86400)
+  lock <- psl_lock_acquire("publish")
+  expect_s3_class(lock, "psl_lock")
+  psl_lock_release(lock)
+})
+
 test_that("a lock keeps what pslr did not write (#30)", {
   local_pslr_clean()
   withr::local_options(pslr.lock_timeout = 0)

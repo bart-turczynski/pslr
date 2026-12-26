@@ -480,6 +480,21 @@ test_that("a NUL byte in a line is an error, not another rule", {
   expect_error(psl_use("path", path = path), "NUL byte")
 })
 
+test_that("a list with far too many lines is refused before it is parsed", {
+  path <- withr::local_tempfile()
+  local_mocked_bindings(parse_psl_lines = \(lines) length(lines))
+  for (end in c("\n", "\r", "\r\n")) {
+    writeBin(charToRaw(strrep(end, psl_max_lines)), path)
+    expect_identical(read_psl_file(path), psl_max_lines)
+    writeBin(charToRaw(strrep(end, psl_max_lines + 1L)), path)
+    expect_error(
+      read_psl_file(path),
+      "more than 100,000 lines",
+      class = "pslr_parse_error"
+    )
+  }
+})
+
 test_that("a compressed list file is refused, whatever its format", {
   local_pslr_clean()
   plain <- write_test_list("foo.bar")

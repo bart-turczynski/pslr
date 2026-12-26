@@ -13,7 +13,7 @@ damaged cache. Read the first section before you upgrade.
 * If your script calls `psl_use("cache")`, run `psl_refresh(force = TRUE)` after you upgrade: your cached list can be older than the bundled one.
 * A host with underscores (`a_b.example.com`), or with hyphens anywhere in a label (`r3---sn-x.example.com`), gets an answer instead of `NA` (WHATWG URL Standard). `NA` is no check for registrable names.
 * An IPv4 address in full-width digits or with ideographic full stops is `NA`, like the same address in ASCII.
-* `psl_use("path")`, `psl_engine("path")` and `psl_diff()` refuse a compressed list file. Decompress it first.
+* `psl_use("path")`, `psl_engine("path")` and `psl_diff()` refuse a compressed list file, and one with more than 100,000 lines. The official list has about 17,000.
 * `psl_use("cache")` and `psl_diff("bundled", "cache")` stop when the record of the selected list is damaged, instead of using an older list. To repair it, run `psl_refresh()` with the address you used before.
 * `psl_cache_prune()` also deletes files that pslr 1.1.1 or earlier left; their rows in the result have `NA` as `checksum`.
 
@@ -46,6 +46,7 @@ damaged cache. Read the first section before you upgrade.
 * `psl_refresh()` and `psl_cache_prune()` delete files that an interrupted refresh left behind, once they are 15 minutes old.
 * `psl_cache_prune()` warns when it deletes no list because a record is damaged or newer, and says what to repair.
 * An error about a busy cache names the lock and says when it expires. A lock that cannot be removed gets its own error, with what to do.
+* A lock that was taken while the clock was ahead no longer blocks the cache until that day.
 * An interrupted `psl_refresh()` no longer blocks later refreshes in the same session.
 * `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice.
 * `psl_refresh()` and `psl_cache_prune()` stop with a `pslr_refresh_busy` error when another R session took over the cache, as while the computer slept, instead of overwriting newer results.

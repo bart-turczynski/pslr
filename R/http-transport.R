@@ -443,8 +443,9 @@ psl_curl_strip_hosts <- function(message) {
 # `accept_encoding` also stops libcurl from decoding one that comes encoded
 # anyway, so the bytes received are the bytes written. The progress callback
 # stops the transfer at the ceiling also when the server does not announce a
-# size, where `maxfilesize_large` does nothing before libcurl 8.4.0.
-psl_curl_handle <- function(request) {
+# size, where `maxfilesize_large` does nothing before libcurl 8.4.0. It calls
+# `on_limit()` first, because curl reports a stopped transfer as an interrupt.
+psl_curl_handle <- function(request, on_limit = \() NULL) {
   handle <- curl::new_handle(
     followlocation = FALSE,
     connecttimeout = as.numeric(request$connect_timeout),
@@ -453,7 +454,13 @@ psl_curl_handle <- function(request) {
     useragent = psl_user_agent(),
     accept_encoding = NULL,
     noprogress = FALSE,
-    progressfunction = \(down, up) down[[2L]] <= request$max_bytes
+    progressfunction = function(down, up) {
+      within <- down[[2L]] <= request$max_bytes
+      if (!within) {
+        on_limit()
+      }
+      within
+    }
   )
   if (length(request$headers)) {
     curl::handle_setheaders(handle, .list = as.list(request$headers))
@@ -475,12 +482,27 @@ psl_curl_transport <- function(request) {
       request_url = request$url
     ))
   }
-  handle <- psl_curl_handle(request)
-  fetched <- tryCatch(
-    curl::curl_fetch_disk(request$url, request$destfile, handle = handle),
-    error = function(cnd) psl_curl_failed(cnd, request)
+  over <- FALSE
+  handle <- psl_curl_handle(request, on_limit = \() over <<- TRUE)
+  # An interrupt that is not ours is the user's, and goes on.
+  fetched <- withCallingHandlers(
+    tryCatch(
+      curl::curl_fetch_disk(request$url, request$destfile, handle = handle),
+      error = function(cnd) psl_curl_failed(cnd, request)
+    ),
+    interrupt = \(cnd) if (over) psl_curl_over_limit(request)
   )
   psl_curl_response(fetched, request)
+}
+
+# Stop because the body is larger than the ceiling.
+psl_curl_over_limit <- function(request) {
+  psl_unlink(request$destfile)
+  stop(psl_refresh_response_limit_error(
+    NA_real_,
+    request$max_bytes,
+    request_url = request$url
+  ))
 }
 
 # Translate a libcurl failure into the classed error it belongs to. A transfer
@@ -490,11 +512,7 @@ psl_curl_failed <- function(cnd, request) {
   psl_unlink(request$destfile)
   reason <- psl_curl_reason(conditionMessage(cnd), class(cnd))
   if (identical(reason, "limit")) {
-    stop(psl_refresh_response_limit_error(
-      NA_real_,
-      request$max_bytes,
-      request_url = request$url
-    ))
+    psl_curl_over_limit(request)
   }
   stop(psl_refresh_transport_error(
     sprintf("Refresh transport failed (%s).", reason),

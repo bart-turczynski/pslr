@@ -381,10 +381,21 @@ read_psl_file <- function(path) {
   parse_psl_bytes(psl_read_bytes(path, limit = Inf))
 }
 
+psl_max_lines <- 100000L
+
 # Parse the bytes of a list file.
 parse_psl_bytes <- function(bytes) {
   if (psl_is_compressed(bytes)) {
     psl_parse_abort("source is a compressed file: decompress it first")
+  }
+  # Either character ends a line. The official list has 17,000 lines; many more
+  # would take longer to parse than a lock lasts.
+  ends <- vapply(c("\n", "\r"), \(x) sum(bytes == charToRaw(x)), integer(1L))
+  if (max(ends) > psl_max_lines) {
+    psl_parse_abort(sprintf(
+      "source has more than %s lines",
+      format(psl_max_lines, big.mark = ",")
+    ))
   }
   # readLines() drops the rest of a line after a NUL byte without a word, which
   # would make another rule of it.

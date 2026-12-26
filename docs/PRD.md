@@ -624,7 +624,7 @@ whose upstream content date is unknown. `psl_status()` replaces it, and
 The parser must:
 
 - read UTF-8 without locale-dependent conversion, from the bytes of the file as
-  they are: a compressed file is refused;
+  they are: a compressed file and one with more than 100,000 lines are refused;
 - ignore blank lines and full-line comments;
 - read rule content only up to the first whitespace, per the format spec;
 - recognize official ICANN and PRIVATE boundaries;

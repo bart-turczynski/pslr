@@ -791,6 +791,35 @@ test_that("a transfer over the limit is stopped and leaves no file", {
   expect_null(options$accept_encoding)
 })
 
+test_that("the interrupt of a transfer over the limit is the limit's error", {
+  skip_if_not_installed("curl")
+  request <- local_request()
+  received <- request$max_bytes + 1
+  progress <- NULL
+  local_mocked_bindings(
+    new_handle = function(...) progress <<- list(...)$progressfunction,
+    # curl reports a callback that stops the transfer like the user's Ctrl-C.
+    curl_fetch_disk = function(...) {
+      writeLines("part", request$destfile)
+      progress(c(0, received), c(0, 0))
+      signalCondition(structure(list(), class = c("interrupt", "condition")))
+      "went on"
+    },
+    .package = "curl"
+  )
+  expect_error(
+    psl_curl_transport(request),
+    class = "pslr_refresh_response_limit_error"
+  )
+  expect_false(file.exists(request$destfile))
+  # The user's own interrupt stays one.
+  received <- 0
+  expect_identical(
+    tryCatch(psl_curl_transport(request), interrupt = \(cnd) "interrupted"),
+    "interrupted"
+  )
+})
+
 test_that("an obs-text ETag from curl reaches If-None-Match byte for byte", {
   # A Latin-1 entity tag is allowed by RFC 9110 and is not valid UTF-8. It is
   # stored as the server sent it and sent back the same way: never escaped,
