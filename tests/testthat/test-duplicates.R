@@ -149,9 +149,27 @@ test_that("zero-row input is returned unchanged", {
   expect_identical(apply_duplicate_policy(empty, "lenient"), empty)
 })
 
-test_that("collapsing an empty vector yields the empty string", {
-  expect_identical(psl_collapse(character(0), ", "), "")
-  expect_identical(psl_collapse(integer(0), " vs "), "")
+test_that("a message about duplicates stays short (#38)", {
+  long <- paste(rep(strrep("a", 60L), 4L), collapse = ".")
+  many <- parse_psl_lines(c(
+    "// ===BEGIN ICANN DOMAINS===",
+    rep(long, 5000L),
+    paste0("!", long),
+    "// ===END ICANN DOMAINS==="
+  ))
+  message <- tryCatch(
+    apply_duplicate_policy(many, "lenient"),
+    error = conditionMessage
+  )
+  expect_match(message, "lines 2, 3, 4, 5, 6 and 4996 more): normal vs exce")
+  expect_lt(nchar(message), 250L)
+  for (mode in c("strict", "lenient")) {
+    message <- tryCatch(
+      apply_duplicate_policy(many[1:2, ], mode),
+      condition = conditionMessage
+    )
+    expect_lt(nchar(message), 250L)
+  }
 })
 
 test_that("it integrates with the parser output", {

@@ -182,14 +182,17 @@ test_that("psl_diff() orders rows by logical identity, not by change", {
     d,
     c("a.example.com", "b.example.com", "c.example.com", "d.example.com")
   )
-  # The order is a radix sort, so it does not depend on the collation locale.
-  withr::with_collate(
-    "C",
-    expect_named(
-      diff_private("A.example.com", "b.example.com"),
-      c("a.example.com", "b.example.com")
-    )
+})
+
+test_that("psl_diff() orders its rows alike in every collation", {
+  # Most languages sort the underscore before the hyphen, and C after it.
+  withr::local_collate("en_US.UTF-8")
+  skip_if_not(identical(sort(c("a-c", "a_c")), c("a_c", "a-c")))
+  d <- psl_diff(
+    write_diff_list(private = "z.example.com"),
+    write_diff_list(private = c("a_c.com", "a-c.com", "z.example.com"))
   )
+  expect_identical(d$rule, c("a-c.com", "a_c.com"))
 })
 
 test_that("psl_diff() row names are the default sequence", {
@@ -417,7 +420,22 @@ test_that("psl_diff() rejects a rule kind its canonical text contradicts", {
   )
 })
 
+test_that("psl_diff() names the argument and rows of a faulty table (#38)", {
+  rules <- psl_rules()
+  conflict <- transform(
+    rules[c(1L, 1L), ],
+    kind = c("normal", "exception"),
+    canonical_rule = c("a.b", "!a.b")
+  )
+  expect_error(
+    psl_diff("bundled", conflict),
+    "`new` has conflicting rule kinds for 'a.b' in the icann section (rows 1",
+    fixed = TRUE
+  )
+})
+
 test_that("psl_diff() rejects rule text that cannot be canonicalized", {
+  local_utf8_ctype()
   table <- transform(psl_rules()[1L, ], canonical_rule = "exa mple.com")
   expect_error(psl_diff(table, "bundled"), "could not be canonicalized")
   # Bytes that are not valid UTF-8 are named by their row like any other.
@@ -454,7 +472,7 @@ test_that("a rule table rebuilds exactly what the parser recorded", {
   parsed <- psl_load_source(bundled_dat_path())
   table <- psl_diff_table_rules(as.data.frame(psl_rules()), "old")
   columns <- c("section", "kind", "canonical_rule", "canonical_key", "labels")
-  expect_identical(table[columns], parsed[columns])
+  expect_identical(table[columns], parsed$rules[columns])
 })
 
 test_that("psl_diff() rejects a source file that is not a complete PSL", {

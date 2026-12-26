@@ -212,3 +212,74 @@ test_that("zero-length non-character input is a type error, not empty output", {
   expect_error(suffix_extract(numeric(0)), "must be a character vector")
   expect_error(public_suffix_rule(logical(0)), "must be a character vector")
 })
+
+test_that("an option counts whatever names or class its value has (#34)", {
+  local_pslr_clean()
+  # The bundled list, and settings that change the answer of every query.
+  hosts <- c("www.xn--bcher-kva.de", "a.xn--p1ai", "madeuptld", "blogspot.com")
+  options <- list(
+    section = c("icann", "private"),
+    output = "unicode",
+    unknown = "na",
+    invalid = "error"
+  )
+  dress <- list(\(x) c(name = x), I, \(x) structure(x, class = "setting"))
+  queries <- list(
+    public_suffix,
+    registrable_domain,
+    is_public_suffix,
+    suffix_extract,
+    public_suffix_rule
+  )
+  for (query in queries) {
+    for (option in intersect(names(options), names(formals(query)))) {
+      for (value in options[[option]]) {
+        input <- if (identical(value, "error")) "a..b" else hosts
+        answer <- function(value) {
+          args <- c(list(input), stats::setNames(list(value), option))
+          tryCatch(do.call(query, args), error = conditionMessage)
+        }
+        plain <- answer(value)
+        expect_false(identical(plain, query(input)))
+        for (f in dress) {
+          expect_identical(answer(f(value)), plain, info = option)
+        }
+      }
+    }
+  }
+  path <- write_test_list()
+  calls <- list(
+    \(f) psl_rules(f("icann")),
+    \(f) psl_use(f("path"), path = f(path)),
+    \(f) psl_use(f("bundled")),
+    \(f) psl_identity(psl_engine(f("path"), path = f(path))),
+    \(f) psl_diff(f("bundled"), f(path)),
+    \(f) psl_status(f("bundled"), now = as.POSIXct("2026-12-24", tz = "UTC"))
+  )
+  for (call in calls) {
+    for (f in dress) {
+      expect_identical(call(f), call(identity))
+    }
+  }
+  local_fake_transport(list(list(path = path)))
+  for (f in dress) {
+    result <- psl_refresh(
+      f("https://example.test/list.dat"),
+      force = f(TRUE),
+      activate = f(TRUE)
+    )
+    expect_identical(psl_version()$source, "cache")
+    expect_identical(result$request_url, "https://example.test/list.dat")
+    psl_reminder(enable = f(TRUE), every = f(14))
+    expect_identical(psl_reminder()$interval, 14L)
+    expect_true(psl_reminder()$enabled)
+  }
+})
+
+test_that("a matrix of hosts gives one row for each (#39)", {
+  hosts <- c("a.com", "b.com", "c.com", "d.com")
+  shaped <- matrix(hosts, 2L)
+  expect_identical(suffix_extract(shaped), suffix_extract(hosts))
+  expect_identical(public_suffix_rule(shaped), public_suffix_rule(hosts))
+  expect_identical(public_suffix(shaped), public_suffix(hosts))
+})

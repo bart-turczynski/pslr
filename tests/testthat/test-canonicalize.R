@@ -25,10 +25,39 @@ test_that("the documented invalid host shapes are rejected", {
     "[::1]",
     "::1",
     "a b.com",
-    "foo_bar.com"
+    "a%b.com",
+    "a+b.com",
+    "a.com\n",
+    "a.\n",
+    "a\uff0fb.com", # a full-width slash
+    "xn--zzzzzz.com" # no punycode
   )
   status <- psl_canonicalize(bad, invalid = "na")$status
   expect_true(all(status == "invalid"))
+})
+
+test_that("hyphens anywhere and underscores are part of a host", {
+  hosts <- c(
+    "r3---sn-abc.googlevideo.com" = "googlevideo.com",
+    "ab--cd.com" = "ab--cd.com",
+    "-a.b-.com" = "b-.com",
+    "foo_bar.example.com" = "example.com",
+    "_dmarc.example.com" = "example.com",
+    "www.a_b.co.uk" = "a_b.co.uk",
+    "a\uff3fb.com" = "a_b.com", # a full-width underscore
+    "www.\u00fc_b.com" = "xn--_b-wka.com",
+    "_dmarc.\u00fc--b.com" = "xn----b-goa.com"
+  )
+  expect_identical(registrable_domain(names(hosts)), unname(hosts))
+  expect_identical(public_suffix("www.my_site.ck"), "my_site.ck")
+  # Rules are read alike.
+  path <- write_test_list(c("ab--cd.com", "foo_bar.com"))
+  engine <- psl_engine("path", path = path)
+  expect_identical(
+    public_suffix(c("x.ab--cd.com", "x.foo_bar.com"), engine = engine),
+    c("ab--cd.com", "foo_bar.com")
+  )
+  expect_identical(nrow(psl_diff(engine, path)), 0L)
 })
 
 test_that("canonical dotted-decimal IPv4 literals are invalid", {
@@ -36,6 +65,35 @@ test_that("canonical dotted-decimal IPv4 literals are invalid", {
     c("1.2.3.4", "1.2.3.4.", "0.0.0.0", "255.255.255.255")
   )
   expect_true(all(ipv4$status == "invalid"))
+})
+
+test_that("an IPv4 address is invalid however it is written (#33)", {
+  hosts <- c(
+    "\uff11\uff10.0.0.1", # full-width digits
+    "172.16.0\u30021", # ideographic full stop
+    "1\uff0e2\uff613.4", # full-width and half-width stops
+    "192.168.0.\u00b9", # superscript digit
+    "\u2461.2.3.4", # circled digit
+    "1\u00ad0.0.0.1", # soft hyphen
+    "\uff11\uff10.0.0.1." # final dot
+  )
+  expect_identical(
+    psl_canonicalize(hosts)$status,
+    rep("invalid", length(hosts))
+  )
+  expect_true(all(is.na(public_suffix(hosts))))
+  expect_true(all(is.na(registrable_domain(hosts))))
+  expect_true(all(is.na(is_public_suffix(hosts))))
+  expect_true(all(is.na(suffix_extract(hosts)[-1L])))
+  expect_true(all(is.na(public_suffix_rule(hosts)[-1L])))
+  for (host in hosts) {
+    expect_error(registrable_domain(host, invalid = "error"), "Invalid host")
+  }
+  # As in ASCII, only the canonical form is an address.
+  expect_identical(
+    registrable_domain("\uff10\uff11.2.3.4"),
+    registrable_domain("01.2.3.4")
+  )
 })
 
 test_that("non-canonical or non-IPv4 dotted forms stay valid hostnames", {
@@ -87,7 +145,7 @@ test_that("the error-message helper renders NA and truncates long values", {
 
 test_that("invalid = \"error\" truncates a pathological host in the message", {
   # A >60-char invalid host must not dump an unbounded string into the abort.
-  long_bad <- paste0(strrep("_", 70L), ".example") # underscores are invalid
+  long_bad <- paste0(strrep("_", 70L), ".example") # a label takes 63
   expect_error(
     psl_canonicalize(long_bad, invalid = "error"),
     "\\.\\.\\.$" # the truncation ellipsis closes the message
@@ -155,6 +213,7 @@ test_that("psl_declare_utf8 marks non-ASCII and leaves ASCII alone", {
 })
 
 test_that("undecodable bytes are invalid input, not an error", {
+  local_utf8_ctype()
   # A lone 0xFC is valid Latin-1 but not valid UTF-8.
   undecodable <- rawToChar(as.raw(c(0x62, 0xfc, 0x2e, 0x64, 0x65)))
   expect_false(validUTF8(undecodable))
@@ -334,6 +393,7 @@ test_that("a Latin-1 byte without a character stays invalid", {
 })
 
 test_that("trunc_for_msg renders undecodable bytes as a fixed stand-in", {
+  local_utf8_ctype()
   # nchar()/substr() abort on such a string, and the raw bytes would render
   # differently per locale.
   undecodable <- rawToChar(as.raw(c(0x62, 0xfc)))

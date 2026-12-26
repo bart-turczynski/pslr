@@ -32,10 +32,15 @@ build_matcher <- function(rules) {
 # active matcher, and `psl_version()` reports them regardless of list source
 # (PRD s7.4, s8.3). `normalization_profile_info()` returns a one-row data.frame.
 runtime_normalizer_meta <- function() {
-  prof <- punycoder::normalization_profile_info()
+  prof <- do.call(
+    punycoder::normalization_profile_info,
+    psl_normalizer_options
+  )
   list(
     normalizer = "punycoder",
-    normalizer_version = as.character(utils::packageVersion("punycoder")),
+    # The loaded version. `packageVersion()` reads the installed one, which can
+    # change under a running session.
+    normalizer_version = unname(getNamespaceVersion("punycoder")),
     normalization_profile = as.character(prof$profile),
     unicode_version = as.character(prof$unicode_version)
   )
@@ -174,8 +179,9 @@ activate_bundled <- function() {
 #' The engine is **process-local**: its compiled matcher is a C++ external
 #' pointer that does not serialize across R sessions or parallel workers.
 #' Saving and reloading an engine, or sending one to a worker, does not carry
-#' the matcher. To persist an engine, serialize its snapshot descriptor and
-#' rebuild the engine from it in the target process.
+#' the matcher. To use the same list elsewhere, copy the list file and build
+#' the engine there with `psl_engine("path", path = )`. [psl_identity()] gives
+#' the same checksum on both sides when it is the same list.
 #'
 #' @return An engine object that the query functions can be pointed at (via
 #'   their `engine=` argument) to resolve hosts against the chosen snapshot in
@@ -201,7 +207,7 @@ activate_bundled <- function() {
 #' psl_engine("path", path = dat)
 #' @export
 psl_engine <- function(source = "bundled", path = NULL) {
-  check_choice(source, c("bundled", "path"), "source")
+  source <- check_choice(source, c("bundled", "path"), "source")
   if (source != "path" && !is.null(path)) {
     stop("`path` is only used when `source = \"path\"`.", call. = FALSE)
   }

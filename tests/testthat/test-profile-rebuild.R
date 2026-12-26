@@ -108,8 +108,8 @@ test_that("a normalizer that changes names gives what parsing gives", {
   normalize <- punycoder::host_normalize
   names_become <- function(from, to) {
     testthat::local_mocked_bindings(
-      host_normalize = function(x) {
-        x <- normalize(x)
+      host_normalize = function(x, ...) {
+        x <- normalize(x, ...)
         replace(x, x %in% from, to)
       },
       .package = "punycoder"
@@ -136,7 +136,7 @@ test_that("the rebuild takes every name from the runtime normalizer", {
   rules <- rules[picked, ]
   rownames(rules) <- NULL
   testthat::local_mocked_bindings(
-    host_normalize = function(x) paste0("new.", x),
+    host_normalize = function(x, ...) paste0("new.", x),
     .package = "punycoder"
   )
   rebuilt <- rebuild_bundled_rules(rules)
@@ -153,7 +153,7 @@ test_that("the rebuild takes every name from the runtime normalizer", {
 
 test_that("a rule the runtime normalizer refuses is named", {
   testthat::local_mocked_bindings(
-    host_normalize = function(x) replace(x, 2L, NA_character_),
+    host_normalize = function(x, ...) replace(x, 2L, NA_character_),
     .package = "punycoder"
   )
   rule <- pslr_bundled$rules[2L, ]

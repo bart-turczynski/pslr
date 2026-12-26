@@ -32,7 +32,10 @@ test_that("the bundled list reports runtime normalizer identifiers", {
   v <- psl_version()
   expect_identical(v$source, "bundled")
   expect_identical(v$normalizer, "punycoder")
-  prof <- punycoder::normalization_profile_info()
+  prof <- punycoder::normalization_profile_info(
+    check_hyphens = FALSE,
+    use_std3 = FALSE
+  )
   expect_identical(v$normalization_profile, as.character(prof$profile))
   expect_identical(v$unicode_version, as.character(prof$unicode_version))
   expect_identical(

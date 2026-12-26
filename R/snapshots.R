@@ -455,7 +455,11 @@ psl_snapshots_tags <- function(row) {
 }
 
 psl_snapshots_size_label <- function(size) {
-  if (is.na(size)) "? B" else sprintf("%s B", format(size, big.mark = ","))
+  if (is.na(size)) {
+    "? B"
+  } else {
+    sprintf("%s B", format(size, big.mark = ",", decimal.mark = "."))
+  }
 }
 
 psl_snapshots_date_label <- function(x) {
@@ -494,9 +498,10 @@ psl_snapshots_lines <- function(x) {
   )
 }
 
-# Does `x` still carry the whole column contract the display assumes?
+# Does `x` still carry the whole column contract the display assumes, and no
+# row of `NA`, as a filter with an `NA` gives?
 psl_snapshots_complete <- function(x) {
-  all(names(psl_snapshots_columns) %in% names(x))
+  all(names(psl_snapshots_columns) %in% names(x)) && !anyNA(x$checksum)
 }
 
 #' @rdname psl_snapshots

@@ -7,7 +7,9 @@
 # below. `unknown` and `output` are applied here, after the cache, so they never
 # affect the cache key (PRD s8.2).
 
-# Validate a scalar option argument against its choices, returning it unchanged.
+# Validate a scalar option argument against its choices, returning the choice.
+# That is the plain string, whatever names or class the argument has, because
+# callers compare it with `identical()`.
 # The value must be a single non-NA string drawn from `choices`; anything else
 # (non-scalar, non-character, NA, or an unknown value) aborts -- these are
 # programming errors that `invalid` never suppresses (PRD s5.2). Each option
@@ -27,7 +29,7 @@ check_choice <- function(value, choices, arg) {
       call. = FALSE
     )
   }
-  value
+  choices[match(value, choices)]
 }
 
 # Validate the three option arguments every query function shares (`section`,
@@ -128,6 +130,9 @@ psl_query_cols <- function(
   fields = psl_result_char_cols
 ) {
   psl_check_engine(engine)
+  # Stops for an engine from another process, which could otherwise still
+  # answer from the results it had stored.
+  psl_match(engine$matcher, character(), 0L)
   canon <- psl_canonicalize(domain, invalid)
   n <- length(canon$input)
   valid <- canon$status == "ok"
@@ -155,9 +160,9 @@ psl_query_cols <- function(
   }
 
   list(
-    # unname so a named `domain` cannot become data.frame row names when a
-    # caller wraps these columns in a data.frame (PRD s7.2).
-    input = unname(canon$input),
+    # Has no names, so that a named `domain` cannot become data.frame row names
+    # when a caller wraps these columns in a data.frame (PRD s7.2).
+    input = canon$input,
     status = canon$status,
     had_dot = canon$had_dot,
     host_ascii = canon$host,
@@ -236,9 +241,12 @@ psl_query_vector <- function(
 #' @section Input contract:
 #' `NA` is treated as missing (returns `NA`), not invalid. Invalid elements
 #' include empty or whitespace-only strings, leading or consecutive dots, URL
-#' syntax, IPv6 addresses, canonical dotted-decimal IPv4 literals, and labels
-#' that fail hostname/IDNA validation. Wrong argument types and non-scalar or
-#' unknown option values always abort regardless of `invalid`.
+#' syntax, IPv6 addresses, canonical dotted-decimal IPv4 literals (also in
+#' full-width digits), and labels that fail hostname/IDNA validation. Hyphens
+#' anywhere in a label and underscores are accepted, as DNS and the WHATWG URL
+#' Standard do, so an answer does not mean that the name can be registered.
+#' Wrong argument types and non-scalar or unknown option values always abort
+#' regardless of `invalid`.
 #'
 #' @return A character vector with `length(domain)`, preserving the names of
 #'   `domain`. Other attributes are dropped.
