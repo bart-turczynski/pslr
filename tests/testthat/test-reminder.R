@@ -397,3 +397,17 @@ test_that("no reminder path makes a network request", {
   suppressPackageStartupMessages(psl_reminder_attach())
   expect_identical(request_count(transport), 0L)
 })
+
+test_that("repeating a preference writes nothing, and changes are trimmed", {
+  local_pslr_clean()
+  files <- \() list.files(psl_reminder_stream_dir())
+  for (i in 1:3) {
+    psl_reminder(enable = TRUE)
+  }
+  expect_length(files(), 1L)
+  for (every in 1:20) {
+    psl_reminder(enable = TRUE, every = every)
+  }
+  expect_length(files(), psl_stream_keep())
+  expect_identical(psl_reminder()$interval, 20L)
+})

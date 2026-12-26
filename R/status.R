@@ -551,7 +551,7 @@ psl_status_now <- function(now) {
   if (!ok) {
     stop("`now` must be a single non-missing POSIXct time.", call. = FALSE)
   }
-  as.POSIXct(now, tz = "UTC")
+  psl_as_time(now)
 }
 
 #' Offline freshness status of a Public Suffix List snapshot
@@ -688,13 +688,22 @@ psl_status_days <- function(days) {
 
 # The refresh to advise for a list from this source. A bare call asks the
 # official address, so for any other one the address has to be given.
-psl_refresh_advice <- function(request_url, activate = FALSE) {
-  call <- if (activate) "psl_refresh(activate = TRUE)" else "psl_refresh()"
+psl_refresh_advice <- function(request_url, args = "") {
+  call <- sprintf("psl_refresh(%s)", args)
   if (identical(request_url, psl_official_url)) {
     call
   } else {
     paste(call, "with the address of its source")
   }
+}
+
+# The refresh that checks the source of an inspected list again. Before
+# `next_check_at` a bare call would skip the check and change nothing. The
+# moment of the inspection is the last check plus its age.
+psl_check_advice <- function(status) {
+  now <- status$checked_at + status$check_age_days * 86400
+  open <- !psl_check_allowed(status$next_check_at, now)
+  psl_refresh_advice(status$request_url, if (open) "force = TRUE" else "")
 }
 
 psl_status_detail <- function(x) {
@@ -709,13 +718,13 @@ psl_status_detail <- function(x) {
     update_available = paste(
       "The last successful check found a newer list at this source.",
       "Run",
-      psl_refresh_advice(x$request_url, activate = TRUE),
-      "to fetch and use it."
+      psl_refresh_advice(x$request_url, "activate = TRUE"),
+      "to use it."
     ),
     never_checked = paste(
       "No successful check has confirmed these bytes against the source.",
       "Run",
-      psl_refresh_advice(x$request_url),
+      psl_check_advice(x),
       "to check."
     ),
     check_due = sprintf(
@@ -724,7 +733,7 @@ psl_status_detail <- function(x) {
         "interval has since elapsed. Run %s to check again."
       ),
       psl_status_days(x$check_age_days),
-      psl_refresh_advice(x$request_url)
+      psl_check_advice(x)
     ),
     confirmed_current = sprintf(
       "The source confirmed this list %s ago.",
@@ -776,8 +785,12 @@ psl_status_field_lines <- function(x) {
   sprintf("  %s %s", formatC(labels, width = -max(nchar(labels))), values)
 }
 
-psl_status_complete <- function(x) {
-  all(names(psl_status_columns) %in% names(x))
+# Is `x` still one whole status? Subsetting keeps the class, but can leave out
+# columns or give a row of `NA`.
+psl_status_printable <- function(x) {
+  nrow(x) == 1L &&
+    all(names(psl_status_columns) %in% names(x)) &&
+    !is.na(x$state)
 }
 
 #' @rdname psl_status
@@ -786,7 +799,7 @@ psl_status_complete <- function(x) {
 #'   returns `x` invisibly.
 #' @export
 format.psl_status <- function(x, ...) {
-  if (nrow(x) != 1L || !psl_status_complete(x)) {
+  if (!psl_status_printable(x)) {
     return(format.data.frame(x, ...))
   }
   c(
@@ -800,7 +813,7 @@ format.psl_status <- function(x, ...) {
 #' @rdname psl_status
 #' @export
 print.psl_status <- function(x, ...) {
-  if (nrow(x) != 1L || !psl_status_complete(x)) {
+  if (!psl_status_printable(x)) {
     print.data.frame(x, ...)
     return(invisible(x))
   }

@@ -61,16 +61,24 @@ psl_reminder_read <- function() {
   }
 }
 
-# Publish one preference generation and return the value it establishes.
-psl_reminder_write <- function(enabled, interval) {
-  psl_store_append(
-    psl_reminder_stream_dir(),
-    \(generation) {
-      new_psl_reminder_pref(enabled, interval, generation = generation)
-    },
-    validate_psl_reminder_pref
-  )
-  new_psl_reminder(enabled, interval, TRUE)
+# Publish one preference generation and return the value it establishes. The
+# stored one is kept when it says the same: the call may stand in a startup
+# file and run in every session.
+psl_reminder_write <- function(current, enabled, interval) {
+  wanted <- new_psl_reminder(enabled, interval, TRUE)
+  if (!identical(current, wanted)) {
+    dir <- psl_reminder_stream_dir()
+    validate <- validate_psl_reminder_pref
+    psl_store_append(
+      dir,
+      \(generation) {
+        new_psl_reminder_pref(enabled, interval, generation = generation)
+      },
+      validate
+    )
+    psl_store_compact(dir, keep = psl_stream_keep(), validate = validate)
+  }
+  wanted
 }
 
 # ---------------------------------------------------------------------------
@@ -81,7 +89,7 @@ psl_reminder_check_enable <- function(enable) {
   if (!is.logical(enable) || length(enable) != 1L || is.na(enable)) {
     stop("`enable` must be TRUE, FALSE, or NULL.", call. = FALSE)
   }
-  enable
+  as.vector(enable)
 }
 
 # The interval is a whole number of days of at least one: a sub-day reminder
@@ -107,8 +115,8 @@ psl_reminder_check_every <- function(every) {
 #' Persistent opt-in freshness reminder
 #'
 #' Queries or sets whether attaching pslr with `library(pslr)` may print one
-#' offline freshness reminder per R session, and how many days of unconfirmed
-#' freshness it takes before that reminder applies.
+#' offline freshness reminder per R session, and how many days after its last
+#' check a list is due for another one.
 #'
 #' Reminders are off until you turn them on. The preference is configuration
 #' rather than cache: it is stored under [tools::R_user_dir()]`("pslr",
@@ -128,7 +136,8 @@ psl_reminder_check_every <- function(every) {
 #' reattaching does not repeat it.
 #'
 #' The message appears only for the three states where local evidence supports
-#' advice: `"never_checked"`, `"check_due"`, and `"update_available"`. For
+#' advice: `"never_checked"`, `"check_due"`, and `"update_available"`. A list
+#' that was never checked gives it at once, whatever the interval. For
 #' `"update_available"` the newer snapshot is already stored locally, so the
 #' message suggests activating it with `psl_use("cache")` when that is the
 #' snapshot the cache selects, and with `psl_refresh(activate = TRUE)`
@@ -177,7 +186,7 @@ psl_reminder <- function(enable = NULL, every = NULL) {
   } else {
     psl_reminder_check_every(every)
   }
-  invisible(psl_reminder_write(enable, interval))
+  invisible(psl_reminder_write(current, enable, interval))
 }
 
 # ---------------------------------------------------------------------------
@@ -212,7 +221,7 @@ psl_reminder_update_advice <- function(status) {
   paste(
     "A newer Public Suffix List snapshot was found at the source of the active",
     "one. Run",
-    psl_refresh_advice(status$request_url, activate = TRUE),
+    psl_refresh_advice(status$request_url, "activate = TRUE"),
     "to use it."
   )
 }
@@ -224,7 +233,7 @@ psl_reminder_advice <- function(status) {
     never_checked = paste(
       "pslr has never confirmed its active Public Suffix List snapshot",
       "against its source. Run",
-      psl_refresh_advice(status$request_url),
+      psl_check_advice(status),
       "to check."
     ),
     check_due = sprintf(
@@ -233,7 +242,7 @@ psl_reminder_advice <- function(status) {
         "Run %s to check again."
       ),
       psl_status_days(status$check_age_days),
-      psl_refresh_advice(status$request_url)
+      psl_check_advice(status)
     ),
     update_available = psl_reminder_update_advice(status)
   )
@@ -284,7 +293,7 @@ psl_reminder_detail <- function(x) {
     sprintf(
       paste(
         "Attaching pslr may print one offline freshness reminder per session",
-        "once its snapshot has gone %s without a confirmed check."
+        "when its snapshot was never checked, or last checked %s ago or more."
       ),
       psl_reminder_days(x$interval)
     )
