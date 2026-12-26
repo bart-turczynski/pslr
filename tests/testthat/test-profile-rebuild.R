@@ -27,7 +27,7 @@ test_that("the shipped index rebuilds exactly on a profile mismatch", {
 
 # The release contract (PSLR-fjkaqckg): the shipped index is built under the
 # punycoder that `Imports:` names as its floor, so a user at that floor takes
-# the no-rebuild path and saves every session about 2.75 s. This half needs no
+# the no-rebuild path and saves every session about 0.2 s. This half needs no
 # particular punycoder installed, so it runs everywhere, CRAN included: it
 # catches an index regenerated under a newer punycoder while `Imports:` still
 # names the old floor, and a floor raised without regenerating the index.
@@ -78,9 +78,52 @@ test_that("the shipped index takes the no-rebuild path", {
   expect_false(snapshot$rebuilt)
 })
 
-test_that("the rebuild gives the table that parsing the source gives", {
+# The table, or the error or warning, of both ways to the same rules: normalizing
+# the shipped rules again, and parsing the source file.
+rebuild_both_ways <- function() {
   path <- system.file("extdata", "public_suffix_list.dat", package = "pslr")
-  expect_identical(rebuild_bundled_rules(), read_psl_file(path))
+  outcome <- function(rules) {
+    said <- NULL
+    value <- tryCatch(
+      withCallingHandlers(rules, warning = function(w) {
+        said <<- c(said, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }),
+      pslr_parse_error = conditionMessage
+    )
+    list(value = value, said = said)
+  }
+  parsed <- outcome(apply_duplicate_policy(read_psl_file(path), "lenient"))
+  list(rebuilt = outcome(rebuild_bundled_rules()), parsed = parsed)
+}
+
+test_that("the rebuild gives the table that parsing the source gives", {
+  both <- rebuild_both_ways()
+  expect_s3_class(both$rebuilt$value, "data.frame")
+  expect_identical(both$rebuilt, both$parsed)
+})
+
+test_that("a normalizer that changes names gives what parsing gives", {
+  skip_on_cran()
+  normalize <- punycoder::host_normalize
+  names_become <- function(from, to) {
+    testthat::local_mocked_bindings(
+      host_normalize = function(x) {
+        x <- normalize(x)
+        replace(x, x %in% from, to)
+      },
+      .package = "punycoder"
+    )
+    both <- rebuild_both_ways()
+    expect_identical(both$rebuilt, both$parsed)
+    both$rebuilt
+  }
+  # Two rules become one, which is said and dropped.
+  dropped <- names_become("edu.ac", "com.ac")
+  expect_identical(nrow(dropped$value), nrow(pslr_bundled$rules) - 1L)
+  expect_length(dropped$said, 1L)
+  expect_match(names_become("www.ck", "ck2")$value, "at least two labels")
+  expect_match(names_become("com.ac", NA)$value, "could not be canonicalized")
 })
 
 test_that("the rebuild takes every name from the runtime normalizer", {

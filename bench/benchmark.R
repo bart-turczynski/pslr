@@ -27,7 +27,7 @@
 #     complete in <= 2 seconds;
 #   * cold / warm / cache-off / duplicate-heavy / scalar / unicode-output query
 #     scenarios over registrable_domain() (the representative full pipeline);
-#   * the cold bundled-index compatibility rebuild (parser/matcher activation);
+#   * the cold bundled-index compatibility rebuild (names and matcher);
 #   * the columnar cache footprint at 1k / 100k / 200k live entries -- the
 #     effective bound is psl_cache_default_capacity (200,000, R/cache.R); and
 #   * a deduplication proof (normalization and C++ element counts).

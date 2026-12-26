@@ -68,6 +68,7 @@ rebuild_bundled_rules <- function(rules = pslr_bundled$rules) {
   rules$canonical_key <- key
   rules$labels <- lengths(strsplit(key, ".", fixed = TRUE)) +
     (rules$kind == "wildcard")
+  psl_check_exception_depth(rules$kind, rules$labels, rules$line)
   apply_duplicate_policy(rules, mode = "lenient")
 }
 

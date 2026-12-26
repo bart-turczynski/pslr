@@ -88,7 +88,7 @@ psl_meta <- function(...) {
 # A `psl_snapshot` is the immutable descriptor of a rule set plus its
 # provenance: the rule table, the `psl_version()`-shaped metadata, and the
 # source identity (checksum) reported by `psl_identity()`. `rebuilt` records
-# whether the rules were re-parsed from source under the runtime normalizer
+# whether the rules' names were normalized again under the runtime normalizer
 # because the shipped index's normalization profile mismatched (PRD s8.3); it
 # lives with the rules it describes. `request_url` is the address a cached list
 # was downloaded from, so that `psl_status()` compares the list with its own

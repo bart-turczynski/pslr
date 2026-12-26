@@ -231,6 +231,18 @@ psl_abort_uncanonical <- function(token, number) {
   )
 }
 
+# The public suffix an exception names is the rule without its first label, and
+# for a rule of one label that would be nothing. Vectorized over rules.
+psl_check_exception_depth <- function(kind, depth, number) {
+  short <- which(kind == "exception" & depth < 2L)
+  if (length(short)) {
+    psl_parse_abort(
+      "an exception rule needs at least two labels",
+      number[short[1L]]
+    )
+  }
+}
+
 psl_build_rule_record <- function(token, section, number) {
   parsed <- psl_parse_rule_content(token, number)
   normalized <- punycoder::host_normalize(parsed$literal)
@@ -240,11 +252,7 @@ psl_build_rule_record <- function(token, section, number) {
 
   depth <- length(strsplit(normalized, ".", fixed = TRUE)[[1]]) +
     (parsed$kind == "wildcard")
-  # The public suffix an exception names is the rule without its first label,
-  # and for a rule of one label that would be nothing.
-  if (parsed$kind == "exception" && depth < 2L) {
-    psl_parse_abort("an exception rule needs at least two labels", number)
-  }
+  psl_check_exception_depth(parsed$kind, depth, number)
 
   list(
     line = number,

@@ -102,4 +102,6 @@ shipped index's normalization profile or Unicode version differs from the
 runtime normalizer, PRD §8.3), not a per-query cost. It happens at most once per
 session and only on a profile/Unicode mismatch.
 
-- Cold rebuild: ~2.16 s on the reference machine.
+- Cold rebuild: ~0.2 s of processor time on the reference machine: 0.15 s for
+  the names, 0.07 s for the matcher. It was ~2.16 s while the rebuild parsed the
+  `.dat` file (#29).

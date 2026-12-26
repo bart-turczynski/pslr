@@ -194,12 +194,12 @@ file. They read and build, and activate nothing, so `psl_diff()` and
 `psl_engine()` use the same ones as `psl_use()`.
 
 - `bundled_snapshot()` / `rebuild_bundled_rules()`
-  (`R/list-sources.R:71`/`:55`) implement the
+  (`R/list-sources.R`) implement the
   compatibility rebuild: if the shipped index's `normalization_profile` /
   `unicode_version` differ from the runtime `punycoder`, normalize the names of
   the shipped rules again, from their source text, before activating, preserving
   the shipped source identity.
-- `psl_cached_list()` (`R/list-sources.R:128`) builds every cached list, both for
+- `psl_cached_list()` (`R/list-sources.R`) builds every cached list, both for
   `psl_use("cache")` and for `psl_refresh(activate = TRUE)`, so its metadata
   does not depend on how it was activated.
 - `psl_load_source()` (`R/list-sources.R:17`) reads, checks and parses a list. A
