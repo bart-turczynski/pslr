@@ -218,12 +218,18 @@ psl_prune_leftovers <- function() {
   paths[!psl_is_link(paths) & utils::file_test("-f", paths)]
 }
 
-# The leftovers a published snapshot is stored in, through a symbolic link.
-# pslr never makes such a link, but a user who does would lose the list.
+# The leftovers still in use: the file the active list was read from, which
+# `psl_use("path")` accepts, and those a published snapshot is stored in through
+# a symbolic link. pslr never makes such a link, but a user who does would lose
+# the list.
 psl_prune_in_use <- function(leftovers, published) {
-  stored <- vapply(published, psl_snapshot_bytes_path, character(1L))
+  used <- c(
+    vapply(published, psl_snapshot_bytes_path, character(1L)),
+    vapply(published, psl_snapshot_descriptor_path, character(1L)),
+    active_meta()$path
+  )
   normalizePath(leftovers, mustWork = FALSE) %in%
-    normalizePath(stored, mustWork = FALSE)
+    normalizePath(used[!is.na(used)], mustWork = FALSE)
 }
 
 # Is there a current selection whose snapshot verifies? Only then is what an
@@ -398,9 +404,6 @@ psl_prune_locked <- function(keep) {
 #' guarantees persistent referential integrity -- no stored reference is ever
 #' left dangling -- and not continued on-disk availability for another
 #' process's detached engine descriptor.
-#'
-#' This is distinct from `psl_cache_clear()`, which only flushes this session's
-#' in-memory match-result cache and deletes nothing from disk.
 #'
 #' @param keep Number of unreferenced snapshots to retain *in addition to*
 #'   every referenced one, as a single non-negative whole number. The default

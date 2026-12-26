@@ -78,9 +78,9 @@ snapshot's bytes and catches it, at the cost of reading every stored file in
 full.
 
 Request URLs of custom sources may be private, so association with sources
-is reported only as the count \code{source_count}. The inventory never returns a
-source URL; \code{origin_url} is immutable provenance recorded in the snapshot's
-own descriptor.
+is reported only as the count \code{source_count}. One address is shown:
+\code{origin_url}, from which these bytes were first downloaded. Leave that column
+out before you share the table, if the address is private.
 }
 \examples{
 # Every snapshot this installation can resolve, without any network access:
@@ -97,4 +97,3 @@ psl_snapshots(verify = TRUE)$integrity
 \code{\link[=psl_status]{psl_status()}}, \code{\link[=psl_refresh]{psl_refresh()}}, \code{\link[=psl_diff]{psl_diff()}},
 \code{\link[=psl_cache_prune]{psl_cache_prune()}}
 }
-\keyword{internal}

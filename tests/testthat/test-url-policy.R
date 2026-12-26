@@ -180,7 +180,14 @@ test_that("a control character in the URL is rejected", {
 
 test_that("whitespace beyond ASCII is rejected in every session", {
   check <- function() {
-    for (blank in c("\u0085", "\u2003", "\u2028", "\u3000")) {
+    for (blank in c(
+      "\u0085",
+      "\u00a0",
+      "\u202f",
+      "\u2003",
+      "\u2028",
+      "\u3000"
+    )) {
       url <- paste0("https://e.com/", blank)
       unmarked <- url
       Encoding(unmarked) <- "unknown"

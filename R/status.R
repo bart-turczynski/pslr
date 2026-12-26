@@ -77,10 +77,11 @@ psl_status_corrupt_message <- function(what) {
   sprintf(
     paste0(
       "pslr could not read %s in %s, so no freshness claim can be made. ",
-      "Run psl_refresh(force = TRUE) to rebuild it."
+      "Run psl_refresh(force = TRUE) to rebuild it. %s"
     ),
     what,
-    psl_cache_dir()
+    psl_cache_dir(),
+    psl_own_address_hint
   )
 }
 
@@ -98,7 +99,7 @@ psl_status_integrity_message <- function(integrity) {
   sprintf(
     paste0(
       "The selected cache snapshot cannot be trusted because %s. ",
-      "Run psl_refresh(force = TRUE) to republish it."
+      "Run psl_refresh(force = TRUE) to republish it. %s"
     ),
     switch(
       integrity,
@@ -106,7 +107,8 @@ psl_status_integrity_message <- function(integrity) {
       checksum_mismatch = "its bytes no longer match their checksum",
       unknown_schema = "its descriptor is unreadable or unsupported",
       integrity
-    )
+    ),
+    psl_own_address_hint
   )
 }
 
@@ -559,7 +561,7 @@ psl_status_now <- function(now) {
 #' source, whether a check is merely due, whether a newer snapshot has actually
 #' been observed, or whether the local state cannot support any claim at all.
 #'
-#' The call is strictly offline and read-only. It makes no request, writes
+#' The call is strictly offline and read-only. It makes no request and writes
 #' nothing; unreadable local state is reported as `"unknown"` with remediation
 #' rather than raised as an error, so a usable active list always stays
 #' inspectable.
@@ -572,7 +574,7 @@ psl_status_now <- function(now) {
 #'     1.1.1 or earlier left a cache behind, `message` says that this version no
 #'     longer reads it.}
 #'   \item{`unknown`}{Required local state is corrupt, ambiguous, or affected
-#'     by clock skew; `message` carries the remediation.}
+#'     by clock skew, or a newer pslr wrote it; `message` says what to do.}
 #'   \item{`untracked`}{The snapshot has no applicable remote source, so no
 #'     freshness claim can be made about it.}
 #'   \item{`update_available`}{A successful earlier check found a *newer* list
@@ -708,7 +710,7 @@ psl_status_detail <- function(x) {
       "The last successful check found a newer list at this source.",
       "Run",
       psl_refresh_advice(x$request_url, activate = TRUE),
-      "to fetch and use them."
+      "to fetch and use it."
     ),
     never_checked = paste(
       "No successful check has confirmed these bytes against the source.",
@@ -774,14 +776,17 @@ psl_status_field_lines <- function(x) {
   sprintf("  %s %s", formatC(labels, width = -max(nchar(labels))), values)
 }
 
+psl_status_complete <- function(x) {
+  all(names(psl_status_columns) %in% names(x))
+}
+
 #' @rdname psl_status
 #' @param x A `psl_status` row, as returned by [psl_status()].
 #' @return `format()` returns a character vector of display lines and `print()`
 #'   returns `x` invisibly.
-#' @keywords internal
 #' @export
 format.psl_status <- function(x, ...) {
-  if (nrow(x) != 1L) {
+  if (nrow(x) != 1L || !psl_status_complete(x)) {
     return(format.data.frame(x, ...))
   }
   c(
@@ -793,10 +798,9 @@ format.psl_status <- function(x, ...) {
 }
 
 #' @rdname psl_status
-#' @keywords internal
 #' @export
 print.psl_status <- function(x, ...) {
-  if (nrow(x) != 1L) {
+  if (nrow(x) != 1L || !psl_status_complete(x)) {
     print.data.frame(x, ...)
     return(invisible(x))
   }

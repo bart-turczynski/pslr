@@ -317,7 +317,8 @@ psl_diff_frame <- function(old, new) {
 #'   rule table with the [psl_rules()] schema. `"bundled"` and `"cache"` are
 #'   reserved names, so a file with either of those names must be given as a
 #'   path carrying a directory component. A rule table may not hold a rule that
-#'   a source file may not, such as one with a final dot.
+#'   a source file may not, such as one with a final dot or a
+#'   one-label exception (`!com`).
 #' @param ... These dots are for future extension and must be empty.
 #'
 #' @section Which snapshots are available:

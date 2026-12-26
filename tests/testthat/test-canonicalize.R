@@ -247,6 +247,45 @@ test_that("a host in the session's own Japanese charset is still read", {
   expect_identical(psl_readable_text(host), "\u65e5\u672c.jp")
 })
 
+test_that("unmarked UTF-8 is read where the session's charset cannot read it", {
+  # nchar() and trimws() take unmarked text for EUC-JP here, and it is not.
+  local_first_ctype(c("ja_JP.eucJP", "ja_JP.EUC-JP", "Japanese_Japan.20932"))
+  host <- "\xe6\x97\xa5\xe6\x9c\xac.jp"
+  expect_identical(Encoding(host), "unknown")
+  expect_true(is.na(nchar(host, allowNA = TRUE)))
+  expect_identical(registrable_domain(host), "xn--wgv71a.jp")
+  expect_identical(psl_readable_text(host), "\u65e5\u672c.jp")
+  # The session's own charset, and bytes that are text in neither.
+  expect_identical(psl_readable_text("\xc6\xfc\xcb\xdc.jp"), "\u65e5\u672c.jp")
+  expect_identical(psl_readable_text("\xff.jp"), NA_character_)
+  expect_identical(
+    psl_redirect_target("https://a.test/", paste0("https://a.test/", host)),
+    "https://a.test/\u65e5\u672c.jp"
+  )
+  # trimws() read the two bytes of this letter as one Japanese character.
+  expect_identical(
+    psl_redirect_target("https://a.test/", " https://a.test/\xc3\xbc "),
+    "https://a.test/\u00fc"
+  )
+  headers <- psl_normalize_headers(c(
+    "X-\xe6\x97\xa5" = "a",
+    "Age" = host,
+    "Cache-Control" = paste0("foo=\"", host, "\", max-age=90000")
+  ))
+  expect_identical(psl_delta_seconds(headers[["age"]]), NA_integer_)
+  expect_identical(psl_cache_max_age(headers[["cache-control"]]), 90000L)
+})
+
+test_that("a folder named in unmarked UTF-8 is created in an EUC-JP session", {
+  local_first_ctype(c("ja_JP.eucJP", "ja_JP.EUC-JP", "Japanese_Japan.20932"))
+  folder <- paste0(file.path(withr::local_tempdir(), "a"), "\xe6\x97\xa5")
+  # R 4.1, and every R on Windows, stop on such a name themselves.
+  readable <- tryCatch(is.character(dirname(folder)), error = \(e) FALSE)
+  skip_if_not(readable, "R's own dirname() stops on the name")
+  expect_null(psl_dir_create_problem(folder))
+  expect_true(dir.exists(folder))
+})
+
 test_that("a host marked Latin-1 gives the answers of its UTF-8 twin (#26)", {
   utf8 <- c("b\u00fccher.de", "www.caf\u00e9.co.uk.", "\u20ac.com", "a.com")
   latin1 <- iconv(utf8, "UTF-8", "CP1252")

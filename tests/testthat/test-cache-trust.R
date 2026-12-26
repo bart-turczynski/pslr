@@ -206,6 +206,9 @@ test_that("a selection stream with no readable record is repaired as well", {
 
   expect_error(psl_use("cache"), "Run psl_refresh().", fixed = TRUE)
   expect_error(psl_diff("cache", "bundled"), "PSL cache is corrupt")
+  # A bare psl_refresh() would select the official list instead.
+  expect_error(psl_use("cache"), "another address")
+  expect_match(psl_status("cache")$message, "another address")
   expect_other_sources_work()
   expect_identical(psl_status("cache")$state, "unknown")
 

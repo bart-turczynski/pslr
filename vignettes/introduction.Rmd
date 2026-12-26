@@ -261,12 +261,14 @@ A successful `psl_refresh()` returns invisibly with exactly one outcome:
 | `downloaded_unchanged` | 1 | yes | A `200` whose validated bytes hash to the snapshot already held. |
 
 `downloaded_unchanged` is the honest name for the case where no validator was
-usable, so the list had to be fetched to find out that it was identical.
+usable, so the list had to be fetched to find out that it was identical. The
+table counts the usual requests: each redirect adds one, and so does the repair
+of a damaged cached list.
 
 Anything that is not one of those four is a failure, and failures are classed
 errors rooted at `pslr_refresh_error` — never a success-shaped result. A failed
-refresh leaves the cache, the selected snapshot, and the active matcher exactly
-as they were.
+refresh leaves the selected snapshot and the active matcher exactly as they
+were.
 
 ### Courtesy: no more than daily
 
@@ -327,7 +329,7 @@ pslr::psl_refresh()
 Because `psl_refresh()` enforces the courtesy window itself, over-scheduling is
 harmless: extra runs return `skipped_recently` without making a request. Nothing
 is activated unless you pass `activate = TRUE`, so a scheduled refresh stages new
-bytes and leaves it to the next session to pick them up.
+bytes, and a session uses them after `psl_use("cache")`.
 
 ### Snapshots, retention, and pruning
 
@@ -481,19 +483,19 @@ hosts normalized under a different profile.
 * **Hostnames, not URLs.** The query functions accept DNS hostnames. URL-shaped
   input is rejected as invalid; parse the host out of a URL first.
 * **Explicit network only.** Nothing in package load, queries, status, snapshot
-  inventory, reminders, pruning, examples, or tests touches the network. Only
+  inventory, reminders, pruning, or examples touches the network. Only
   `psl_refresh()` does, and only when you call it. It is HTTPS-only, rejects
   embedded credentials, query strings, and downgrade or cross-origin redirects,
   and enforces a source-size ceiling.
-* **Stored URLs stay private.** Source identity is stored under a digest of the
-  request URL rather than under the URL text, and `psl_snapshots()` reports only
-  how *many* sources reference a snapshot, never which.
+* **Stored addresses.** The cache records the address of each list you download.
+  `psl_status()` shows the one of the inspected list, and `psl_snapshots()` the
+  one each list first came from, so leave those columns out before you share the
+  output if an address is private. An address with a login is refused.
 * **The PSL is advisory.** It is a best-effort community list, not an
   authoritative statement of ownership or a security boundary by itself. Treat a
   registrable-domain result as a heuristic for grouping, not proof of control.
-* **Session-global active list.** The active list is per-session global state;
-  there is no per-call list switching. Concurrent per-list queries are out of
-  scope for this release.
+* **Session-global active list.** The active list is per-session global state.
+  Every query uses it unless you pass `engine =`.
 
 ## See also
 

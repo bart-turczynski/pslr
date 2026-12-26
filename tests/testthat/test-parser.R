@@ -467,3 +467,21 @@ test_that("a path with a stray byte names no other file (#27)", {
   local_utf8_ctype()
   check()
 })
+
+test_that("a NUL byte in a line is an error, not another rule", {
+  path <- write_test_list("foo.bar")
+  bytes <- readBin(path, "raw", n = file.size(path))
+  at <- grepRaw("foo.bar", bytes, fixed = TRUE) + 3L
+  writeBin(append(bytes, as.raw(0L), after = at - 1L), path)
+  expect_error(read_psl_file(path), "NUL byte", class = "pslr_parse_error")
+  expect_error(psl_use("path", path = path), "NUL byte")
+})
+
+test_that("a compressed list file is still read", {
+  plain <- write_test_list("foo.bar")
+  packed <- withr::local_tempfile(fileext = ".dat.gz")
+  con <- gzfile(packed, open = "w")
+  writeLines(readLines(plain), con)
+  close(con)
+  expect_identical(read_psl_file(packed), read_psl_file(plain))
+})

@@ -10,11 +10,11 @@
 #   1. IDENTITY IS THE ROW. Bytes are identified by their SHA-256 checksum, so
 #      the same bytes stored twice -- shipped with the package AND published in
 #      the cache -- are ONE row with one preferred path, never two.
-#   2. NO URL LEAVES THIS TABLE THAT THE USER DID NOT SUPPLY. Request URLs of
-#      custom sources may be private, so association with sources is reported
-#      as `source_count`, a count, and never as a list-column of URLs. The only
-#      URL column is `origin_url`, which is immutable build provenance recorded
-#      in the snapshot descriptor itself.
+#   2. ONE URL PER ROW. Request URLs of custom sources may be private, so
+#      association with sources is reported as `source_count`, a count, and
+#      never as a list-column of URLs. The only URL column is `origin_url`, the
+#      address the bytes were first downloaded from, as the snapshot descriptor
+#      records it; for a custom source that is the user's own address.
 #   3. INTEGRITY IS CHEAP BY DEFAULT. A row is classified from file presence,
 #      descriptor structure, and the byte size the descriptor recorded -- all
 #      metadata reads. Rehashing every snapshot is real I/O per row and is
@@ -384,9 +384,9 @@ psl_snapshots_row <- function(checksum, ctx) {
 #' full.
 #'
 #' Request URLs of custom sources may be private, so association with sources
-#' is reported only as the count `source_count`. The inventory never returns a
-#' source URL; `origin_url` is immutable provenance recorded in the snapshot's
-#' own descriptor.
+#' is reported only as the count `source_count`. One address is shown:
+#' `origin_url`, from which these bytes were first downloaded. Leave that column
+#' out before you share the table, if the address is private.
 #'
 #' @param ... These dots are for future extension and must be empty.
 #' @param verify Whether to rehash every snapshot's bytes to detect corruption
@@ -503,7 +503,6 @@ psl_snapshots_complete <- function(x) {
 #' @param x A `psl_snapshots` inventory, as returned by [psl_snapshots()].
 #' @return `format()` returns a character vector of display lines and `print()`
 #'   returns `x` invisibly.
-#' @keywords internal
 #' @export
 format.psl_snapshots <- function(x, ...) {
   # Subsetting columns leaves the class behind but not the contract, so a
@@ -523,7 +522,6 @@ format.psl_snapshots <- function(x, ...) {
 }
 
 #' @rdname psl_snapshots
-#' @keywords internal
 #' @export
 print.psl_snapshots <- function(x, ...) {
   if (!psl_snapshots_complete(x)) {

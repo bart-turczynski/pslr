@@ -710,3 +710,9 @@ test_that("a cache record that names an address with a login is damaged", {
   expect_no_match(seen(psl_diff("bundled", "cache")), "secret")
   expect_no_match(seen(psl_cache_prune()), "secret")
 })
+
+test_that("part of a status prints as a data frame", {
+  part <- psl_status("bundled")[c("state", "message")]
+  expect_output(print(part), "never_checked")
+  expect_length(format(part), 2L)
+})

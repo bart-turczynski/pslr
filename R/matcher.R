@@ -80,7 +80,7 @@ new_psl_meta <- function(...) {
 }
 
 # Backwards-compatible alias for the constructor (PRD s7.4). Existing callers
-# (R/refresh.R) build metadata through this name.
+# (R/list-sources.R) build metadata through this name.
 psl_meta <- function(...) {
   new_psl_meta(...)
 }
@@ -233,7 +233,8 @@ psl_snapshot_summary <- function(snapshot) {
 }
 
 #' @rdname psl_engine
-#' @keywords internal
+#' @param x An engine, as returned by `psl_engine()`, or the snapshot in it.
+#' @param ... Not used.
 #' @export
 print.psl_snapshot <- function(x, ...) {
   cat("<psl_snapshot>\n")
@@ -242,7 +243,6 @@ print.psl_snapshot <- function(x, ...) {
 }
 
 #' @rdname psl_engine
-#' @keywords internal
 #' @export
 print.psl_engine <- function(x, ...) {
   cat("<psl_engine>\n")

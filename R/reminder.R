@@ -194,13 +194,15 @@ psl_reminder_session <- new.env(parent = emptyenv())
 psl_reminder_states <- c("never_checked", "check_due", "update_available")
 
 # How to start using the newer list a check found. Its bytes are already on
-# disk, so activating is enough when it is the list the cache selects.
+# disk, so activating is enough when it is the list the cache selects, from the
+# same source.
 # Otherwise `psl_use("cache")` would activate some other list, and a refresh of
 # the source is what selects and activates its newest one.
 psl_reminder_update_advice <- function(status) {
   selection <- psl_cache_selection()
   selected <- identical(selection$status, "ok") &&
-    identical(selection$checksum, status$source_checksum)
+    identical(selection$checksum, status$source_checksum) &&
+    identical(selection$request_url, status$request_url)
   if (selected) {
     return(paste(
       "A newer Public Suffix List snapshot is already in your pslr cache but",
@@ -313,7 +315,6 @@ psl_reminder_complete <- function(x) {
 #'   the full preference contract.
 #' @return `format()` returns a character vector of display lines and `print()`
 #'   returns `x` invisibly.
-#' @keywords internal
 #' @export
 format.psl_reminder <- function(x, ...) {
   if (nrow(x) != 1L || !psl_reminder_complete(x)) {
@@ -330,7 +331,6 @@ format.psl_reminder <- function(x, ...) {
 }
 
 #' @rdname psl_reminder
-#' @keywords internal
 #' @export
 print.psl_reminder <- function(x, ...) {
   if (nrow(x) != 1L || !psl_reminder_complete(x)) {

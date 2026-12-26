@@ -244,7 +244,7 @@ psl_publish_append <- function(dir, build, validate) {
 # same-file-system rename is the fast path; a staged file on another file
 # system (a plain `tempdir()` download) is copied instead.
 psl_stage_into_snapshots <- function(from) {
-  dir.create(psl_snapshot_dir(), recursive = TRUE, showWarnings = FALSE)
+  psl_dir_create_problem(psl_snapshot_dir())
   staged <- tempfile("tmp-", tmpdir = psl_snapshot_dir(), fileext = ".part")
   if (file.rename(from, staged)) {
     return(staged)
@@ -523,7 +523,11 @@ psl_read_source_streams <- function() {
   if (!dir.exists(root)) {
     return(list())
   }
-  lapply(list.dirs(root, recursive = FALSE), psl_read_source_stream)
+  # A file where a stream's folder belongs is a damaged stream, no stray file.
+  entries <- list.files(root, full.names = TRUE)
+  streams <- dir.exists(entries) |
+    grepl("^sha256-[0-9a-f]{64}$", basename(entries))
+  lapply(entries[streams], psl_read_source_stream)
 }
 
 # ---------------------------------------------------------------------------

@@ -1,37 +1,56 @@
 # pslr (development version)
 
-* The bundled Public Suffix List moves from upstream `46ae48ce` (2026-09-05) to `fb7b2f6c` (2026-12-23), 10,323 to 10,637 rules. **This changes query results for real domains** (#21).
-* New `psl_identity()` returns the checksum of the list in use, or of an engine's list, in microseconds (#15).
-* **Breaking:** the cache of pslr 1.1.1 and earlier is no longer read; run `psl_refresh()` for a current one, after which `psl_cache_prune()` deletes the old files (#9).
-* `psl_status()` compares the bundled list with a download by upstream commit and date: an older or identical one is no longer `update_available`, a damaged one is `unknown` (#10).
-* `psl_status()` and `psl_snapshots()` show the `content_date` of downloaded lists (#10).
-* `psl_use("cache")` and `psl_diff("cache")` stop when the record of the selected list is damaged, instead of using an older list; `psl_refresh()` repairs it (#11).
-* A cache that a newer pslr wrote in a newer format is never written to: `psl_refresh()` stops before any request with a `pslr_refresh_schema_error` that says to update pslr (#11).
-* `psl_refresh()` repairs a cached list whose metadata file is damaged (#12).
-* A list that `psl_refresh()` cannot save is a `pslr_refresh_publication_error`, recorded as the last attempt (#12).
-* **Breaking:** a list with a one-label exception rule, such as `!com`, no longer loads (#13).
-* `psl_cache_prune(keep = Inf)` keeps every snapshot (#13).
-* `psl_refresh()` fails at once, with the reason, when the cache folder cannot be created (#13).
-* `psl_reminder()` refuses an `every` above the integer range with an error about `every` (#6).
-* `psl_refresh()` refuses a URL that is not valid UTF-8 with a `pslr_refresh_url_policy_error` (#7).
-* pslr no longer deletes files in another folder when the cache folder has `[`, `*` or `?` in its name (#22).
-* `psl_status()` compares the active list with the source it came from, also after a refresh of another source (#17).
-* `psl_version()$retrieved_at` is the first download of the list, also after `psl_refresh(activate = TRUE)` (#17).
-* The reminder suggests `psl_use("cache")` only when that activates the newer list, else `psl_refresh(activate = TRUE)` (#17).
-* The advice of `psl_status()` and the reminder says to pass the address when the list is not from the official one (#17).
-* `psl_use("cache")` stops with an error, instead of switching lists first, when another process deletes the list meanwhile (#17).
-* `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice (#18).
-* `psl_diff()` refuses a rule table with a final dot (`com.`) or a one-label exception (`!com`), as the parser does (#19).
-* On R 4.1, an address, host or rule that is not valid UTF-8 gets an error that does not quote it (#24).
-* No error quotes an address that may hold a login: a refused `user:password@host`, also as a host or a file path, is not shown (#25).
-* A cache record that names an address with a login counts as damaged (#25).
-* A host marked as Latin-1 text gets the answers of the same host in UTF-8, instead of `NA` (#26).
-* `psl_refresh()` and `psl_cache_prune()` stop with the busy error, instead of overwriting newer results, when another session took over while they were suspended (#23).
-* On Windows in a C-locale session, a host, rule, address or file path with a stray byte is invalid, instead of being read as another one: `b\xb1.de` was `b1.de` (#27).
-* `psl_diff()` and `psl_refresh()` read unmarked UTF-8 rules and addresses as UTF-8 in a C or Latin-1 session too, as hosts are (#27).
-* `psl_refresh()` refuses a redirect to an address that is not valid UTF-8 (#27).
-* A list file is read as UTF-8 whatever the `encoding` option says (#27).
-* A newer `punycoder` with other normalization rules adds about 0.1 s to a session instead of 2 s (#29).
+The bundled list is newer, so some answers change. pslr is also stricter about
+what it calls newer, current or damaged, and `psl_refresh()` now repairs a
+damaged cache. Read the first section before you upgrade.
+
+## What can affect your code
+
+* The bundled Public Suffix List moves from upstream `46ae48ce` (2026-09-05) to `fb7b2f6c` (2026-12-23), 10,323 to 10,637 rules. **This changes query results for real domains.**
+* **Breaking:** a cache last written by pslr 1.1.1 or earlier is no longer read. `psl_refresh()` downloads a current list; after that, `psl_cache_prune()` deletes the old files.
+* **Breaking:** a list with a one-label exception rule, such as `!com`, no longer loads. The official list has none.
+* **Breaking:** `psl_diff()` refuses a rule table with a rule that ends in a dot (`com.`) or a one-label exception (`!com`), as reading a list file does.
+* `psl_use("cache")` and `psl_diff("cache")` stop when the record of the selected list is damaged, instead of using an older list. To repair it, run `psl_refresh()` with the address you used before.
+* `psl_cache_prune()` also deletes files that pslr 1.1.1 or earlier left; their rows in the result have `NA` as `checksum`.
+
+## New
+
+* `psl_identity()` returns the checksum of the list in use, or of an engine's list, in microseconds, so code that stores answers can notice another list.
+* `psl_cache_prune(keep = Inf)` keeps every snapshot.
+* A `punycoder` with other normalization rules than pslr was built with makes a session about 0.1 s slower instead of 2 s.
+
+## Freshness
+
+* `psl_status()` compares the bundled list with a download by upstream commit and date: an identical download is `confirmed_current`, an older one `never_checked`, a damaged one `unknown`; before, all were `update_available`.
+* `psl_status()` compares the active list with the source it came from, also after you refresh another source.
+* `psl_status()` and `psl_snapshots()` show the `content_date` of downloaded lists.
+* `psl_version()$retrieved_at` is the time of the first download of the list, also after `psl_refresh(activate = TRUE)`.
+* For a newer list, `psl_status()` and the reminder suggest `psl_refresh(activate = TRUE)` where `psl_use("cache")` would activate another list, and say when to add the address of its source.
+* Printing some columns of a `psl_status()` result shows them, instead of stopping with an error.
+
+## Refreshing and the cache
+
+* `psl_refresh()` repairs a cached list whose metadata file is damaged.
+* `psl_refresh()` reports a list it cannot save as a `pslr_refresh_publication_error`.
+* `psl_refresh()` and `psl_cache_prune()` name a cache folder they cannot write to at once, instead of a busy error after 10 seconds.
+* An interrupted `psl_refresh()` no longer blocks later refreshes in the same session.
+* `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice.
+* `psl_refresh()` and `psl_cache_prune()` stop with a `pslr_refresh_busy` error when another R session took over the cache, as while the computer slept, instead of overwriting newer results.
+* `psl_refresh()` stops with a `pslr_refresh_schema_error` when a newer pslr wrote the cache in a format this version cannot read, and changes nothing.
+* `psl_use("cache")` stops and keeps the active list when another process deletes files of the cached one meanwhile, instead of activating a list without metadata.
+* pslr no longer deletes files in another folder when the name of the cache folder contains `[`, `*` or `?`.
+* No error quotes a refused address that may hold a login, such as `user:password@host`, and a cache record with such an address counts as damaged.
+* `psl_reminder()` names `every` in the error when it is above 2147483647 days.
+
+## Text encodings
+
+* A host whose text R marks as Latin-1 (see `Encoding()`) gets the same answers as in UTF-8, instead of `NA`.
+* On Windows in a C-locale session, a byte that is not valid text makes a host, rule, address or file path invalid; before, the host `b\xb1.de` was read as `b1.de`.
+* A list file is read as UTF-8 whatever the `encoding` option says.
+* A list file with a zero byte inside a line is refused; before, the rest of that line was dropped, so `foo\0.bar` was the rule `foo`.
+* `psl_diff()` and `psl_refresh()` read text without an encoding mark as UTF-8 when it is valid UTF-8, in every session, as queries do.
+* `psl_refresh()` refuses an address, or a redirect to one, that is not valid UTF-8 or holds a space of any kind with a `pslr_refresh_url_policy_error`.
+* An error about an address, host or rule that is not valid UTF-8 no longer quotes it.
 
 # pslr 1.2.2
 

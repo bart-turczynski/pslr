@@ -30,6 +30,10 @@ A custom path is held to the same runtime duplicate policy as
 deduplicated, while conflicting rule kinds for the same labels are fatal.
 Cache and custom-path sources are read in source form and indexed under the
 runtime normalizer; they never reuse the bundled generated index.
+
+\code{"cache"} is an error when there is no cached list, when its files or the
+record of the selected list are damaged, or when only pslr 1.1.1 or earlier,
+or a newer pslr, wrote the cache. The message says what to run.
 }
 \examples{
 psl_use("bundled")

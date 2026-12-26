@@ -530,6 +530,38 @@ test_that("a source folder that cannot be listed protects every snapshot", {
   expect_true(all(snapshot_pair_exists(stale)))
 })
 
+test_that("a leftover that the active list was read from survives", {
+  local_pslr_clean()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  old <- seed_old_cache(psl_cache_dir())
+  write_test_list("active.example", path = old[["dat"]])
+  psl_use("path", path = old[["dat"]])
+
+  removed <- psl_cache_prune(keep = Inf)
+  expect_identical(removed$bytes_path, old[["marker"]])
+  expect_true(file.exists(psl_version()$path))
+})
+
+test_that("a file in place of a source's folder is damage", {
+  local_pslr_clean()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  stale <- publish_prune_bytes()
+  sources <- psl_sources_dir()
+  dir.create(sources, showWarnings = FALSE)
+  # Any other file there is no stream.
+  writeLines("a note", file.path(sources, "README"))
+  damaged <- file.path(
+    sources,
+    psl_source_stream_name("https://a.example/l.dat")
+  )
+  writeLines("not a folder", damaged)
+  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+  unlink(damaged)
+  expect_identical(psl_cache_prune(keep = 0L)$checksum, stale)
+})
+
 test_that("a leftover that stores the selected list survives", {
   skip_on_os("windows")
   local_pslr_clean()

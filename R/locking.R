@@ -222,7 +222,9 @@ psl_lock_lost_condition <- function(name) {
 
 # Create one folder and the folders above it. Returns why that failed, as R
 # words it, or NULL. `dir.create(recursive = TRUE)` is not used because it goes
-# on after a parent on a read-only disk and then names the wrong reason.
+# on after a parent on a read-only disk and then names the wrong reason, and
+# because it stops on an unmarked UTF-8 path in an EUC-JP session. On Windows
+# and in R 4.1, dirname() stops there too, so no such folder works.
 psl_dir_create_problem <- function(path) {
   parent <- dirname(path)
   # The root of a Windows drive that does not exist is its own parent.
@@ -448,10 +450,19 @@ psl_lock_try_take <- function(name, path) {
   if (is.null(token)) {
     return(NULL)
   }
+  lock <- structure(
+    list(name = name, path = path, token = token),
+    class = "psl_lock"
+  )
+  # An interrupt before the caller has the handle would leave the lock held for
+  # the rest of the session.
+  taken <- FALSE
+  on.exit(if (!taken) psl_lock_release(lock), add = TRUE)
   psl_lock_state$held <- c(psl_lock_state$held, name)
   psl_lock_state$proof[[name]] <- file.path(path, token)
   psl_lock_stamp(path)
-  structure(list(name = name, path = path, token = token), class = "psl_lock")
+  taken <- TRUE
+  lock
 }
 
 # Acquire one lock with a bounded wait.
@@ -464,7 +475,7 @@ psl_lock_try_take <- function(name, path) {
 # where no lock can be created at all, an error says why.
 psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
   psl_lock_guard_order(name)
-  dir.create(psl_lock_dir(), recursive = TRUE, showWarnings = FALSE)
+  psl_dir_create_problem(psl_lock_dir())
   path <- psl_lock_path(name)
   deadline <- as.numeric(psl_now()) + as.numeric(timeout)
   reclaimed <- FALSE

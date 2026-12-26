@@ -318,6 +318,29 @@ test_that("a cache that selects another list is not what to activate", {
   expect_no_match(custom, "psl_use", fixed = TRUE)
 })
 
+test_that("the same list selected from another source is not advised", {
+  # psl_use("cache") would change which source the active list belongs to.
+  local_pslr_clean()
+  local_reminder_session()
+  psl_reminder(enable = TRUE)
+  url <- "https://lists.example/psl.dat"
+  newer <- publish_reminder_bytes("newer.example")
+  active <- publish_reminder_bytes()
+  checked_at <- psl_format_time(psl_now())
+  select <- function(checksum, url) {
+    psl_with_publish_lock(psl_publish_selection(checksum, request_url = url))
+  }
+  psl_with_publish_lock(
+    psl_publish_source_state(url, checksum = newer, checked_at = checked_at)
+  )
+  select(active, url)
+  psl_use("cache")
+  select(newer, "https://other.example/l.dat")
+  message <- gsub("\\s+", " ", reminder_message())
+  expect_match(message, "psl_refresh(activate = TRUE)", fixed = TRUE)
+  expect_no_match(message, "psl_use", fixed = TRUE)
+})
+
 test_that("a cache from before the bundled list is no update (#21)", {
   # The list that pslr 1.2.2 had bundled, as downloaded in September 2026.
   local_pslr_clean()

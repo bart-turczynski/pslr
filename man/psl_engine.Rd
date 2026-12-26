@@ -19,6 +19,10 @@ snapshot) or \code{"path"} (a custom file).}
 \item{path}{For \code{source = "path"}, a single readable PSL-format UTF-8 file
 containing one complete ICANN section and one complete PRIVATE section,
 using official markers. Must be \code{NULL} for any other source.}
+
+\item{x}{An engine, as returned by \code{psl_engine()}, or the snapshot in it.}
+
+\item{...}{Not used.}
 }
 \value{
 An engine object that the query functions can be pointed at (via
@@ -59,4 +63,3 @@ psl_engine("path", path = dat)
 \seealso{
 \code{\link[=psl_use]{psl_use()}}, \code{\link[=psl_version]{psl_version()}}
 }
-\keyword{internal}

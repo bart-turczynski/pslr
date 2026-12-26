@@ -76,9 +76,6 @@ processes, which already hold their parsed rules in memory. It therefore
 guarantees persistent referential integrity -- no stored reference is ever
 left dangling -- and not continued on-disk availability for another
 process's detached engine descriptor.
-
-This is distinct from \code{psl_cache_clear()}, which only flushes this session's
-in-memory match-result cache and deletes nothing from disk.
 }
 \examples{
 # Deleting cached snapshots is never a side effect of running an example:

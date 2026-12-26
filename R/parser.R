@@ -365,7 +365,15 @@ read_psl_file <- function(path) {
       psl_redact_path(path)
     ))
   }
-  parse_psl_lines(psl_read_lines(path))
+  lines <- psl_read_lines(path)
+  # readLines() drops the rest of a line after a NUL byte without a word, which
+  # would make another rule of it. Read twice instead of looking at the bytes,
+  # because file() also opens a compressed list.
+  cut <- which(lines != psl_read_lines(path, skip_nul = TRUE))
+  if (length(cut)) {
+    psl_parse_abort("source holds a NUL byte", cut[1L])
+  }
+  parse_psl_lines(lines)
 }
 
 # The lines of a list file, at most `n` of them.
@@ -377,10 +385,16 @@ read_psl_file <- function(path) {
 # non-ASCII byte, silently truncating the list. The PSL is defined as UTF-8,
 # so declaring it is both correct and locale-independent. "native.enc" converts
 # nothing, where the default follows the user's `encoding` option.
-psl_read_lines <- function(path, n = -1L) {
+psl_read_lines <- function(path, n = -1L, skip_nul = FALSE) {
   con <- file(path, open = "r", encoding = "native.enc")
   on.exit(close(con))
-  readLines(con, n = n, warn = FALSE, encoding = "UTF-8")
+  readLines(
+    con,
+    n = n,
+    warn = FALSE,
+    encoding = "UTF-8",
+    skipNul = skip_nul
+  )
 }
 
 # ---------------------------------------------------------------------------

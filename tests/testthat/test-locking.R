@@ -253,9 +253,10 @@ run_other_session <- function(lines) {
   writeLines(c(sprintf(".libPaths(%s)", libs), cache, load, lines), script)
   out <- system2(
     file.path(R.home("bin"), "Rscript"),
-    shQuote(script),
+    c("--vanilla", shQuote(script)),
     stdout = TRUE,
-    stderr = TRUE
+    stderr = TRUE,
+    timeout = 120
   )
   if (!is.null(attr(out, "status"))) {
     stop(paste(out, collapse = "\n"))
@@ -516,4 +517,15 @@ test_that("a lock keeps what pslr did not write (#30)", {
   expect_false(psl_lock_remove(path, "token-old"))
   expect_identical(list.files(path), "linked")
   expect_length(list.files(folder, recursive = TRUE), 3L)
+})
+
+test_that("a lock whose taking is interrupted is not left held", {
+  local_pslr_clean()
+  # Interrupted after the folder exists, before the caller has the handle.
+  with_mocked_bindings(
+    expect_error(psl_with_publish_lock("never"), "interrupted"),
+    psl_lock_stamp = function(...) stop("interrupted")
+  )
+  expect_false(dir.exists(psl_lock_path(psl_publish_lock_name)))
+  expect_identical(psl_with_publish_lock("again"), "again")
 })

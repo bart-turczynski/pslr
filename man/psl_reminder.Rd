@@ -83,4 +83,3 @@ options(old)
 \seealso{
 \code{\link[=psl_status]{psl_status()}}, \code{\link[=psl_refresh]{psl_refresh()}}, \code{\link[=psl_use]{psl_use()}}
 }
-\keyword{internal}

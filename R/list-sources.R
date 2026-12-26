@@ -106,11 +106,17 @@ bundled_snapshot <- function() {
 # The cached list
 # ---------------------------------------------------------------------------
 
+# A bare psl_refresh() asks the official address and then selects that list, so
+# as a repair it would replace a list from another address without a word.
+psl_own_address_hint <-
+  "If your list comes from another address, give psl_refresh() that address."
+
 # Refuse a cache that cannot be trusted, naming the specific fault and the call
 # that repairs it.
 psl_cache_corrupt <- function(detail, repair = "psl_refresh(force = TRUE)") {
   stop(
-    sprintf("PSL cache is corrupt: %s. Run %s.", detail, repair),
+    sprintf("PSL cache is corrupt: %s. Run %s. ", detail, repair),
+    psl_own_address_hint,
     call. = FALSE
   )
 }

@@ -311,7 +311,7 @@ psl_store_append <- function(dir, build, validate = NULL, guard = \() NULL) {
   if (!is.function(build)) {
     stop("`build` must be a function of the generation number.", call. = FALSE)
   }
-  dir.create(dir, recursive = TRUE, showWarnings = FALSE)
+  psl_dir_create_problem(dir)
   if (!dir.exists(dir)) {
     stop(sprintf("Could not create stream directory: %s", dir), call. = FALSE)
   }

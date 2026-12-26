@@ -66,14 +66,17 @@ deduplicated. Publication is append-only: snapshot bytes and their descriptor
 are written before any reference to them, so an interrupted refresh never
 exposes a dangling reference. Refreshes of one source are serialized across
 processes; a second concurrent refresh of the same source makes no request
-and signals a busy error. So does a refresh that was suspended for so long,
-more than 15 minutes, that another process has taken over; it saves nothing
-more. A failed refresh records only a coarse attempt and
-leaves the cache, the selected snapshot, and the active matcher untouched.
+and signals a \code{pslr_refresh_busy} error. So does a refresh that was suspended
+for so long, more than 15 minutes, that another process has taken over; it
+saves nothing more. A failed refresh records only a coarse attempt and
+leaves the selected snapshot and the active matcher untouched.
+A refused address is a \code{pslr_refresh_url_policy_error}, and a list that
+cannot be saved a \code{pslr_refresh_publication_error}.
 
-If a newer version of pslr has written this cache in a format this version
-cannot read, no request is made, nothing in the cache changes, and the error
-(class \code{pslr_refresh_schema_error}) says to update pslr.
+If a newer version of pslr has written the records of this source or of the
+selected list in a format this version cannot read, no request is made,
+nothing in the cache changes, and the error (class
+\code{pslr_refresh_schema_error}) says to update pslr.
 }
 \examples{
 if (interactive()) {

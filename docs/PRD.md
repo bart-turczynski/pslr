@@ -441,7 +441,8 @@ psl_cache_prune(keep = 1L)
 - returns invisibly one `psl_refresh_result` whose `outcome` is exactly one of
   `skipped_recently` (0 requests, no body), `not_modified` (1 request, no body),
   `downloaded_unchanged` (1 request with body, checksum unchanged), or `updated`
-  (1 request with body, new checksum), and signals a classed error rooted at
+  (1 request with body, new checksum), where each redirect and the repair of a
+  damaged cached list add a request, and signals a classed error rooted at
   `pslr_refresh_error` for every operational failure, a list that cannot be
   saved included (`pslr_refresh_publication_error`);
 - replaces list bytes or a descriptor that are damaged, and never a descriptor

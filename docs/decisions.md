@@ -74,8 +74,8 @@ reproducibility.
 **Consequences.** `psl_refresh()` accepts only an absolute `https` URL, rejects
 embedded credentials, refuses a redirect to a non-HTTPS effective URL, caps the
 download size, validates before publishing, and commits atomically. The
-downloader is an injected seam (`getOption("pslr.downloader")`) so CI never
-depends on publicsuffix.org. Ref: `R/refresh.R:224`, `:312`.
+downloader is an injected seam (`getOption("pslr.transport")`) so CI never
+depends on publicsuffix.org. Ref: `R/refresh.R`, `R/http-transport.R`.
 
 ---
 
@@ -238,7 +238,7 @@ rebuild parsed `inst/extdata/*.dat` again; only the names depend on the
 normalizer, so that cost over a second a session for the same table. The rebuild does
 not alter the shipped source identity or checksum. Cache and custom-path
 snapshots are always indexed at activation under the runtime normalizer. Ref:
-`R/matcher.R:82`, `:96`.
+`R/list-sources.R`.
 
 ---
 
