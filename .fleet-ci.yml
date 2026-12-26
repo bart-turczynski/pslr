@@ -95,7 +95,9 @@ exclude_tests:
     why: its version-bound skip reason embeds the installed punycoder version, so allowed_skips cannot list it; the T2 check legs run it
 
 # Every skip R CMD check's test run may report; any other fails the gate.
-allowed_skips: []
+allowed_skips:
+  - reason: 'identical(sort(c("a-c", "a_c")), c("a_c", "a-c")) is not TRUE'
+    why: test-diff.R needs a locale that sorts the underscore before the hyphen, and the gate's container has none; the Mac's test run covers it
 
 # The top-level .md files the pkgdown site publishes; every other one (the
 # agent files among them) is moved out before build_site() (SEOR-wqxhftpv).
