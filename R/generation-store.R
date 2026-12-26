@@ -57,6 +57,18 @@ psl_unlink <- function(path, recursive = FALSE) {
   unlink(path.expand(path), recursive = recursive, expand = FALSE)
 }
 
+# Is each path a link: a symbolic one, or a junction on Windows? pslr makes
+# none, so what a link points to was never written by pslr. Two ways, because
+# `Sys.readlink()` sees no link on Windows. It is "" for what is no link, and
+# `NA` when it cannot tell or the path does not exist.
+psl_is_link <- function(paths) {
+  link <- Sys.readlink(paths)
+  own <- file.path(normalizePath(dirname(paths), "/", FALSE), basename(paths))
+  is.na(link) |
+    nzchar(link) |
+    normalizePath(paths, "/", mustWork = FALSE) != own
+}
+
 # ---------------------------------------------------------------------------
 # Generation names
 # ---------------------------------------------------------------------------

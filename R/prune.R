@@ -209,22 +209,13 @@ psl_old_cache_regex <- "^(current[.]rds|psl-([0-9a-f]{32}|[0-9a-f]{64})[.]dat)$"
 # Paths of those files, the marker first: without it an older pslr sees no
 # cache, rather than one whose list is missing. These are the user's files, so
 # the match is exact, looks only directly in the cache directory, and takes
-# regular files alone -- never a folder, and never a symbolic link, whose
-# target pslr did not write. Links are looked for in two ways, because
-# `Sys.readlink()` does not see them on Windows.
+# regular files alone -- never a folder, and never a link.
 psl_prune_leftovers <- function() {
   paths <- file.path(
     psl_cache_dir(),
     list.files(psl_cache_dir(), pattern = psl_old_cache_regex)
   )
-  # `Sys.readlink()` is "" for a file that is not a link, and `NA` when it
-  # cannot tell.
-  link <- Sys.readlink(paths)
-  own <- file.path(normalizePath(dirname(paths), "/"), basename(paths))
-  linked <- is.na(link) |
-    nzchar(link) |
-    normalizePath(paths, "/", mustWork = FALSE) != own
-  paths[!linked & utils::file_test("-f", paths)]
+  paths[!psl_is_link(paths) & utils::file_test("-f", paths)]
 }
 
 # The leftovers a published snapshot is stored in, through a symbolic link.

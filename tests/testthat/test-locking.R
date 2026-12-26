@@ -447,3 +447,73 @@ test_that("two sessions in one lock folder do not both get the lock", {
   expect_null(psl_lock_acquire("publish"))
   expect_length(psl_locks_held(), 0L)
 })
+
+# A folder outside the cache that nobody changed for an hour, and a link to it
+# at `at`: a symbolic one, or on Windows a junction, which needs no privilege.
+local_linked_folder <- function(at, env = parent.frame()) {
+  folder <- withr::local_tempdir(.local_envir = env)
+  dir.create(file.path(folder, "sub"))
+  file.create(file.path(folder, c("thesis.txt", "owner.rds", "sub/data.csv")))
+  Sys.setFileTime(folder, Sys.time() - 3600)
+  dir.create(dirname(at), recursive = TRUE, showWarnings = FALSE)
+  if (.Platform$OS.type == "windows") {
+    Sys.junction(folder, at)
+  } else {
+    file.symlink(folder, at)
+  }
+  folder
+}
+
+test_that("a lock that is a link is removed without what it points to (#30)", {
+  local_pslr_clean()
+  url <- "https://example.test/list.dat"
+  local_fake_transport(list(list(path = write_test_list())))
+  files <- c("owner.rds", "sub/data.csv", "thesis.txt")
+  for (name in c(psl_publish_lock_name, psl_source_lock_name(url))) {
+    for (use in list(\() psl_refresh(url, force = TRUE), psl_cache_prune)) {
+      link <- psl_lock_path(name)
+      folder <- local_linked_folder(link)
+      use()
+      expect_identical(list.files(folder, recursive = TRUE), files)
+      psl_lock_remove(link, character())
+      expect_false(dir.exists(link))
+      expect_identical(list.files(folder, recursive = TRUE), files)
+    }
+  }
+})
+
+test_that("a link to nothing does not keep a lock busy (#30)", {
+  skip_on_os("windows")
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  dir.create(psl_lock_dir(), recursive = TRUE)
+  file.symlink("nowhere", psl_lock_path("publish"))
+  lock <- psl_lock_acquire("publish")
+  expect_s3_class(lock, "psl_lock")
+  expect_identical(psl_lock_tokens(lock$path), lock$token)
+  expect_false(psl_lock_is_link(lock$path))
+  expect_false(psl_lock_is_link(psl_lock_path("absent")))
+  expect_false(psl_lock_reclaim_stale(psl_lock_path("absent")))
+})
+
+test_that("a lock keeps what pslr did not write (#30)", {
+  local_pslr_clean()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  file.create(file.path(path, c("owner.rds", "token-old")))
+  folder <- local_linked_folder(file.path(path, "linked"))
+  age_lock("publish")
+  expect_error(
+    psl_lock_acquire("publish"),
+    "holds something pslr did not write: linked. Delete that folder",
+    class = "pslr_lock_unavailable",
+    fixed = TRUE
+  )
+  expect_error(psl_cache_prune(), "did not write")
+  expect_length(list.files(folder, recursive = TRUE), 3L)
+  # A release takes its own files out and leaves the rest.
+  expect_false(psl_lock_remove(path, "token-old"))
+  expect_identical(list.files(path), "linked")
+  expect_length(list.files(folder, recursive = TRUE), 3L)
+})

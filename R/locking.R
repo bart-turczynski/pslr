@@ -251,7 +251,13 @@ psl_lock_dir_problem <- function() {
     }
   }
   probe <- tempfile("probe-", tmpdir = psl_lock_dir())
-  on.exit(psl_unlink(probe, recursive = TRUE), add = TRUE)
+  on.exit(
+    {
+      psl_unlink(file.path(probe, "file"))
+      psl_lock_delete_folder(probe)
+    },
+    add = TRUE
+  )
   problem <- psl_dir_create_problem(probe)
   if (!is.null(problem)) {
     return(problem)
@@ -320,20 +326,38 @@ psl_lock_sign <- function(path) {
 # Deleting the token comes last but one, so that all that follows it is deleting
 # an empty folder, which fails when another session has put anything in it. What
 # is deleted before it is a note that a lock with a token does not depend on.
+#
+# Only what pslr writes is deleted, by name and never recursively. Where the
+# lock is a link, looking inside would show the files of another folder, so only
+# the link goes: `unlink()` does not follow one.
 psl_lock_remove <- function(path, tokens) {
-  present <- list.files(path, all.files = TRUE, no.. = TRUE)
-  if (!all(tokens %in% present)) {
+  if (psl_lock_is_link(path)) {
+    psl_unlink(path, recursive = TRUE)
+    return(!psl_lock_is_link(path))
+  }
+  if (!all(tokens %in% list.files(path))) {
     return(FALSE)
   }
-  for (entry in present[!startsWith(present, "token-")]) {
-    psl_unlink(file.path(path, entry), recursive = TRUE)
-  }
+  psl_unlink(file.path(path, psl_lock_note))
   for (token in tokens) {
     if (!psl_lock_delete(file.path(path, token))) {
       return(FALSE)
     }
   }
   psl_lock_delete_folder(path)
+}
+
+# Is the lock a link? Only Windows needs the comparison of paths, and only there
+# may it decide: a live lock that is taken for a link would be deleted whole.
+psl_lock_is_link <- function(path) {
+  psl_lock_is_symlink(path) ||
+    (.Platform$OS.type == "windows" && file.exists(path) && psl_is_link(path))
+}
+
+# `Sys.readlink()` is `NA` where there is nothing, and "" on Windows.
+psl_lock_is_symlink <- function(path) {
+  target <- Sys.readlink(path)
+  !is.na(target) && nzchar(target)
 }
 
 # Delete a lock folder if it is empty. Returns TRUE when it is gone.
@@ -378,6 +402,11 @@ psl_lock_age <- function(path) {
 # when something was removed, so the caller retries the ordinary exclusive
 # create rather than assuming it now owns the lock.
 psl_lock_reclaim_stale <- function(path) {
+  # Nobody holds a lock that is a link, and its age would be that of what it
+  # points to.
+  if (psl_lock_is_symlink(path)) {
+    return(psl_lock_remove(path, character()))
+  }
   # Before the age: a lock that is replaced after this has another token, and
   # one that was replaced before it is not old.
   tokens <- psl_lock_tokens(path)
@@ -385,7 +414,32 @@ psl_lock_reclaim_stale <- function(path) {
   if (is.na(age) || age < psl_lock_stale_after()) {
     return(FALSE)
   }
+  psl_lock_refuse_foreign(path)
   psl_lock_remove(path, tokens)
+}
+
+# Stop at a stale lock with files in it that pslr did not write. They are not
+# pslr's to delete, and the lock would stay busy for ever without a word.
+psl_lock_refuse_foreign <- function(path) {
+  if (psl_lock_is_link(path)) {
+    return(invisible(NULL))
+  }
+  present <- list.files(path, all.files = TRUE, no.. = TRUE)
+  foreign <- present[!grepl("^token-", present) & present != psl_lock_note]
+  if (length(foreign)) {
+    stop(errorCondition(
+      sprintf(
+        paste0(
+          "The lock folder %s holds something pslr did not write: %s. ",
+          "Delete that folder and try again."
+        ),
+        path,
+        foreign[1L]
+      ),
+      class = "pslr_lock_unavailable"
+    ))
+  }
+  invisible(NULL)
 }
 
 # Create and sign one lock folder. Returns the lock handle, or NULL.
