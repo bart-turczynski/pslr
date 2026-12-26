@@ -176,12 +176,13 @@ psl_accept_body <- function(response, request_url) {
 # handler inside `expr` never takes a warning for the error it becomes under
 # `options(warn = 2)`.
 psl_warn_after <- function(expr) {
-  warnings <- list()
+  caught <- new.env(parent = emptyenv())
+  caught$warnings <- list()
   value <- withCallingHandlers(expr, warning = function(cnd) {
-    warnings[[length(warnings) + 1L]] <<- cnd
+    caught$warnings[[length(caught$warnings) + 1L]] <- cnd
     tryInvokeRestart("muffleWarning")
   })
-  for (cnd in warnings) {
+  for (cnd in caught$warnings) {
     warning(cnd)
   }
   value

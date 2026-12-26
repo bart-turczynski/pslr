@@ -482,15 +482,16 @@ psl_curl_transport <- function(request) {
       request_url = request$url
     ))
   }
-  over <- FALSE
-  handle <- psl_curl_handle(request, on_limit = \() over <<- TRUE)
+  limit <- new.env(parent = emptyenv())
+  limit$over <- FALSE
+  handle <- psl_curl_handle(request, on_limit = \() limit$over <- TRUE)
   # An interrupt that is not ours is the user's, and goes on.
   fetched <- withCallingHandlers(
     tryCatch(
       curl::curl_fetch_disk(request$url, request$destfile, handle = handle),
       error = function(cnd) psl_curl_failed(cnd, request)
     ),
-    interrupt = \(cnd) if (over) psl_curl_over_limit(request)
+    interrupt = \(cnd) if (limit$over) psl_curl_over_limit(request)
   )
   psl_curl_response(fetched, request)
 }

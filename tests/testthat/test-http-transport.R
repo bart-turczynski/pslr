@@ -763,10 +763,10 @@ test_that("trailers do not replace the headers of a response (#35)", {
 test_that("a transfer over the limit is stopped and leaves no file", {
   skip_if_not_installed("curl")
   request <- local_request()
-  options <- NULL
+  seen <- new.env()
   local_mocked_bindings(
     new_handle = function(...) {
-      options <<- list(...)
+      seen$options <- list(...)
       "handle"
     },
     curl_fetch_disk = function(...) {
@@ -784,6 +784,7 @@ test_that("a transfer over the limit is stopped and leaves no file", {
   )
   expect_false(file.exists(request$destfile))
   limit <- request$max_bytes
+  options <- seen$options
   expect_true(options$progressfunction(c(limit, limit), c(0, 0)))
   expect_false(options$progressfunction(c(0, limit + 1), c(0, 0)))
   # The body is stored as it is sent.
@@ -795,13 +796,15 @@ test_that("the interrupt of a transfer over the limit is the limit's error", {
   skip_if_not_installed("curl")
   request <- local_request()
   received <- request$max_bytes + 1
-  progress <- NULL
+  seen <- new.env()
   local_mocked_bindings(
-    new_handle = function(...) progress <<- list(...)$progressfunction,
+    new_handle = function(...) {
+      seen$progress <- list(...)$progressfunction
+    },
     # curl reports a callback that stops the transfer like the user's Ctrl-C.
     curl_fetch_disk = function(...) {
       writeLines("part", request$destfile)
-      progress(c(0, received), c(0, 0))
+      seen$progress(c(0, received), c(0, 0))
       signalCondition(structure(list(), class = c("interrupt", "condition")))
       "went on"
     },
