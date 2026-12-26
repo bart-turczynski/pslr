@@ -44,6 +44,19 @@ test_that("an unusable ETag falls back to Last-Modified", {
   expect_equal(request$validator, "last_modified")
 })
 
+test_that("only a quoted ETag is sent or stored (#35)", {
+  date <- "Wed, 01 Jul 2026 00:00:00 GMT"
+  for (etag in c("*", "abc", "W/abc", "w/\"abc\"", "\"a\"b\"", "\"", "\"abc")) {
+    request <- psl_validator_request(etag, date)
+    expect_equal(request$validator, "last_modified")
+    updated <- psl_validator_update(etag, date, c(ETag = etag))
+    expect_equal(updated$etag, NA_character_)
+    expect_equal(updated$last_modified, date)
+  }
+  # RFC 9110 allows an empty tag.
+  expect_equal(psl_validator_request("\"\"", date)$validator, "etag")
+})
+
 test_that("no usable validator means an unconditional GET", {
   request <- psl_validator_request(NA_character_, NA_character_)
   expect_equal(request$validator, "none")
@@ -62,7 +75,7 @@ test_that("validators carrying control bytes are rejected", {
   expect_false(psl_validator_usable("\"a\tb\""))
   expect_false(psl_validator_usable("\"a\x01b\""))
   expect_false(psl_validator_usable("\"a\x7fb\""))
-  expect_equal(psl_clean_validator("\"a\r\nb\""), NA_character_)
+  expect_equal(psl_clean_validator("\"a\r\nb\"", "etag"), NA_character_)
 })
 
 test_that("non-control, non-ASCII bytes stay usable", {
@@ -72,7 +85,8 @@ test_that("non-control, non-ASCII bytes stay usable", {
 test_that("a validator is capped at 8 KiB", {
   expect_true(psl_validator_usable(strrep("a", 8192L)))
   expect_false(psl_validator_usable(strrep("a", 8193L)))
-  expect_equal(psl_clean_validator(strrep("a", 8193L)), NA_character_)
+  long <- sprintf("\"%s\"", strrep("a", 8191L))
+  expect_equal(psl_clean_validator(long, "etag"), NA_character_)
 })
 
 test_that("a non-string validator is never usable", {
@@ -166,6 +180,11 @@ test_that("malformed max-age values do not parse", {
 test_that("delta-seconds accepts only non-negative integers", {
   expect_equal(psl_delta_seconds("0"), 0L)
   expect_equal(psl_delta_seconds(" 42 "), 42L)
+  # A number that is too large is the largest one (RFC 9111, 1.2.2).
+  largest <- .Machine$integer.max
+  expect_identical(psl_delta_seconds("2147483647"), largest)
+  expect_identical(psl_delta_seconds("2147483648"), largest)
+  expect_identical(psl_delta_seconds(strrep("9", 400L)), largest)
   expect_equal(psl_delta_seconds("-1"), NA_integer_)
   expect_equal(psl_delta_seconds("1.5"), NA_integer_)
   expect_equal(psl_delta_seconds("one"), NA_integer_)
@@ -194,10 +213,12 @@ test_that("malformed cache metadata leaves no remaining freshness", {
 })
 
 test_that("remaining freshness is capped at 30 days", {
-  expect_equal(
-    psl_remaining_freshness("max-age=999999999", NA_character_),
-    psl_courtesy_cap_seconds
-  )
+  for (value in c("max-age=999999999", "max-age=9999999999")) {
+    expect_equal(
+      psl_remaining_freshness(value, NA_character_),
+      psl_courtesy_cap_seconds
+    )
+  }
 })
 
 test_that("Expires and other directives are ignored", {
@@ -260,6 +281,27 @@ test_that("the courtesy window suppresses an ordinary check until it ends", {
   expect_false(psl_check_allowed(boundary, fixed_now()))
   expect_true(psl_check_allowed(boundary, boundary))
   expect_true(psl_check_allowed(boundary, boundary + 1))
+})
+
+test_that("a check may start an hour before the window ends (#36)", {
+  boundary <- fixed_now() + psl_courtesy_floor_seconds
+  expect_true(psl_check_allowed(boundary, boundary - 3600))
+  expect_false(psl_check_allowed(boundary, boundary - 3601))
+})
+
+test_that("a window that a wrong clock left holds nothing back (#32)", {
+  now <- fixed_now()
+  longest <- now + psl_courtesy_cap_seconds
+  expect_false(psl_check_allowed(longest, now))
+  expect_true(psl_check_allowed(longest + 1, now))
+  boundary <- now + psl_courtesy_floor_seconds
+  expect_false(psl_check_allowed(boundary, now, checked_at = now))
+  expect_true(psl_check_allowed(boundary, now, checked_at = now + 1))
+})
+
+test_that("a POSIXlt time from another time zone is read as it is (#36)", {
+  lt <- as.POSIXlt(fixed_now(), tz = "America/New_York")
+  expect_identical(psl_as_time(lt), fixed_now())
 })
 
 test_that("force overrides the courtesy window", {

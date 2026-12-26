@@ -194,7 +194,7 @@ test_that("an absent response header reads as NA", {
 
 test_that("a response rejects an impossible status", {
   expect_error(new_psl_transport_response(99L), "HTTP status code")
-  expect_error(new_psl_transport_response(600L), "HTTP status code")
+  expect_error(new_psl_transport_response(1000L), "HTTP status code")
   expect_error(new_psl_transport_response(NA_integer_), "HTTP status code")
 })
 
@@ -206,6 +206,9 @@ test_that("only 200 and 304 classify as successful refresh responses", {
   expect_equal(classify(301L), "redirect")
   expect_equal(classify(404L), "failure")
   expect_equal(classify(503L), "failure")
+  # No valid status, so a failure of the server (RFC 9110, 15).
+  expect_equal(classify(600L), "failure")
+  expect_equal(classify(999L), "failure")
 })
 
 test_that("a successful status passes the status gate through", {
@@ -743,6 +746,51 @@ test_that("an empty or missing header block reads as no headers", {
   expect_length(response$headers, 0L)
 })
 
+test_that("trailers do not replace the headers of a response (#35)", {
+  skip_if_not_installed("curl")
+  block <- paste0(
+    "HTTP/1.1 103 Early Hints\r\nLink: x\r\n\r\n",
+    "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\n",
+    "Cache-Control: max-age=172800\r\n\r\n",
+    "X-Sum: abc\r\n"
+  )
+  expect_identical(
+    psl_curl_headers(charToRaw(block)),
+    list(etag = "\"v1\"", "cache-control" = "max-age=172800")
+  )
+})
+
+test_that("a transfer over the limit is stopped and leaves no file", {
+  skip_if_not_installed("curl")
+  request <- local_request()
+  options <- NULL
+  local_mocked_bindings(
+    new_handle = function(...) {
+      options <<- list(...)
+      "handle"
+    },
+    curl_fetch_disk = function(...) {
+      writeLines("part", request$destfile)
+      stop(errorCondition(
+        "Callback aborted",
+        class = "curl_error_aborted_by_callback"
+      ))
+    },
+    .package = "curl"
+  )
+  expect_error(
+    psl_curl_transport(request),
+    class = "pslr_refresh_response_limit_error"
+  )
+  expect_false(file.exists(request$destfile))
+  limit <- request$max_bytes
+  expect_true(options$progressfunction(c(limit, limit), c(0, 0)))
+  expect_false(options$progressfunction(c(0, limit + 1), c(0, 0)))
+  # The body is stored as it is sent.
+  expect_true("accept_encoding" %in% names(options))
+  expect_null(options$accept_encoding)
+})
+
 test_that("an obs-text ETag from curl reaches If-None-Match byte for byte", {
   # A Latin-1 entity tag is allowed by RFC 9110 and is not valid UTF-8. It is
   # stored as the server sent it and sent back the same way: never escaped,
@@ -889,12 +937,12 @@ test_that("a response reports its first invalid field, in a fixed order", {
   expect_identical(validate(fields), new_psl_transport_response(200L))
 })
 
-test_that("a response takes only a single whole status inside 100 to 599", {
-  for (status in list(100L, 599L, 200)) {
+test_that("a response takes only a single whole status inside 100 to 999", {
+  for (status in list(100L, 999L, 200)) {
     response <- new_psl_transport_response(status)
     expect_identical(response$status, as.integer(status))
   }
-  for (status in list(99L, 600L, NULL, "200", 200.5, 200:201, integer())) {
+  for (status in list(99L, 1000L, NULL, "200", 200.5, 200:201, integer())) {
     expect_error(new_psl_transport_response(status), "HTTP status code")
   }
 })

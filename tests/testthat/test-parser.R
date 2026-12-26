@@ -261,14 +261,17 @@ test_that("empty labels are rejected", {
 })
 
 test_that("rules that fail canonicalization are rejected", {
-  # Structurally valid but rejected by the STD3/IDNA contract.
-  expect_error(
-    parse_psl_lines(psl_doc(icann = "_under.example")),
-    class = "pslr_parse_error"
-  )
+  # Structurally valid but no host name.
+  for (rule in c("a%b.example", "xn--zzzzzz.example")) {
+    expect_error(
+      parse_psl_lines(psl_doc(icann = rule)),
+      class = "pslr_parse_error"
+    )
+  }
 })
 
 test_that("invalid UTF-8 source is rejected", {
+  local_utf8_ctype()
   bad <- c(
     "// ===BEGIN ICANN DOMAINS===",
     rawToChar(as.raw(c(0x63, 0xff, 0x6d))),
@@ -477,11 +480,70 @@ test_that("a NUL byte in a line is an error, not another rule", {
   expect_error(psl_use("path", path = path), "NUL byte")
 })
 
-test_that("a compressed list file is still read", {
+test_that("a compressed list file is refused, whatever its format", {
+  local_pslr_clean()
   plain <- write_test_list("foo.bar")
-  packed <- withr::local_tempfile(fileext = ".dat.gz")
-  con <- gzfile(packed, open = "w")
-  writeLines(readLines(plain), con)
-  close(con)
-  expect_identical(read_psl_file(packed), read_psl_file(plain))
+  open <- list(gzip = gzfile, bzip2 = bzfile, xz = xzfile)
+  for (format in names(open)) {
+    packed <- withr::local_tempfile()
+    con <- open[[format]](packed, open = "w")
+    writeLines(readLines(plain), con)
+    close(con)
+    expect_error(
+      read_psl_file(packed),
+      "compressed file",
+      class = "pslr_parse_error",
+      info = format
+    )
+    for (load in c(psl_use, psl_engine)) {
+      expect_error(load("path", path = packed), "compressed file")
+    }
+    expect_error(psl_diff("bundled", packed), "compressed file")
+    local_fake_transport(list(list(path = packed)))
+    expect_error(
+      psl_refresh("https://example.test/list.dat"),
+      class = "pslr_refresh_validation_error"
+    )
+    expect_length(psl_snapshots_published(), 0L)
+    # Read for its first lines only, as a damaged file in the cache can be.
+    expect_identical(psl_read_list_header(packed)$commit, NA_character_)
+  }
+  # R before 4.5 cannot write this one.
+  expect_true(psl_is_compressed(as.raw(c(0x28, 0xb5, 0x2f, 0xfd, 0x00))))
+  expect_false(psl_is_compressed(raw()))
+  expect_false(psl_is_compressed(charToRaw("// a list")))
+})
+
+test_that("reading stops at the limit whatever the size of a file says", {
+  path <- write_test_list(sprintf("a%d.example", 1:20000))
+  bytes <- readBin(path, "raw", file.size(path))
+  expect_identical(psl_read_bytes(path), bytes)
+  expect_length(psl_read_bytes(path, limit = 100), 65536L)
+  withr::local_options(pslr.max_bytes = 1000)
+  # As when a file grows between the look at its size and the read.
+  local_mocked_bindings(psl_read_bytes = \(...) bytes)
+  expect_error(
+    psl_load_source(write_test_list()),
+    "over the 1000-byte maximum"
+  )
+})
+
+test_that("a list with a byte order mark is read in every session (#38)", {
+  path <- withr::local_tempfile()
+  bom <- as.raw(c(0xef, 0xbb, 0xbf))
+  plain <- write_test_list("foo.bar")
+  writeBin(c(bom, readBin(plain, "raw", file.size(plain))), path)
+  check <- \() expect_identical(read_psl_file(path), read_psl_file(plain))
+  check()
+  withr::with_locale(c(LC_CTYPE = "C"), check())
+})
+
+test_that("an error about a rule does not quote all of a long one (#38)", {
+  long <- strrep("a", 200000L)
+  message <- tryCatch(
+    parse_psl_lines(c("// ===BEGIN ICANN DOMAINS===", long)),
+    error = conditionMessage
+  )
+  expect_match(message, "could not be canonicalized")
+  expect_lt(nchar(message), 200L)
 })

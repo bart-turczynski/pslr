@@ -46,6 +46,11 @@ psl_max_validator_bytes <- 8192L
 # download a day.
 psl_courtesy_floor_seconds <- 86400L
 
+# How long before that a check may already go out. A job that runs once a day
+# never starts at exactly the same second, and without this a start one second
+# early would skip the whole day.
+psl_courtesy_slack_seconds <- 3600L
+
 # Ceiling on the server-declared lifetime pslr will honor: 30 days. Anything
 # longer is treated as 30 days, so a malformed or hostile `max-age` cannot park
 # `next_check_at` in the far future.
@@ -93,12 +98,25 @@ psl_validator_usable <- function(value) {
   !psl_has_control_bytes(value)
 }
 
+# Is `value` a usable entity tag? It needs the quotes (RFC 9110, 8.8.3). `*`
+# has none, and in `If-None-Match` it means any version, so that a server would
+# confirm whatever list is held (13.1.2).
+psl_etag_usable <- function(value) {
+  psl_validator_usable(value) &&
+    grepl("^(W/)?\"[^\"]*\"$", value, useBytes = TRUE)
+}
+
 # The storable form of a validator: the value itself when usable, `NA` when
 # not. Byte-exact -- a weak prefix (`W/`), the quotes, and the inner bytes are
 # all preserved, because the origin compares the token it issued and any
 # rewriting would silently break conditional requests.
-psl_clean_validator <- function(value) {
-  if (psl_validator_usable(value)) value else NA_character_
+psl_clean_validator <- function(value, name) {
+  usable <- switch(
+    name,
+    etag = psl_etag_usable(value),
+    "last-modified" = psl_validator_usable(value)
+  )
+  if (usable) value else NA_character_
 }
 
 # ---------------------------------------------------------------------------
@@ -114,7 +132,7 @@ psl_clean_validator <- function(value) {
 # itself cannot produce an ambiguous request. With neither, the request goes
 # out unconditionally and the response is compared by SHA-256 instead.
 psl_validator_request <- function(etag, last_modified) {
-  if (psl_validator_usable(etag)) {
+  if (psl_etag_usable(etag)) {
     return(list(
       headers = c("If-None-Match" = etag),
       validator = "etag"
@@ -160,8 +178,8 @@ psl_header_value <- function(headers, name) {
 # The value to keep for one validator: the response's when it is usable, the
 # stored one otherwise.
 psl_rotated_validator <- function(stored, headers, name) {
-  received <- psl_clean_validator(psl_header_value(headers, name))
-  if (is.na(received)) psl_clean_validator(stored) else received
+  received <- psl_clean_validator(psl_header_value(headers, name), name)
+  if (is.na(received)) psl_clean_validator(stored, name) else received
 }
 
 # A `304` is only meaningful as the answer to a conditional request. One that
@@ -194,16 +212,17 @@ psl_check_not_modified <- function(
 # `max-age` and `Retry-After` are read with it. Only the integer form is
 # honored, which keeps parsing exact and free of any locale dependency: the
 # HTTP-date form of `Retry-After` needs C-locale month and weekday names, and a
-# wrong delay is worse than none.
+# wrong delay is worse than none. A number that is too large counts as the
+# largest one R has (RFC 9111, 1.2.2).
 psl_delta_seconds <- function(value) {
   if (!is.character(value) || length(value) != 1L || is.na(value)) {
     return(NA_integer_)
   }
   value <- trimws(value)
-  if (!grepl("^[0-9]{1,9}$", value)) {
+  if (!grepl("^[0-9]+$", value)) {
     return(NA_integer_)
   }
-  as.integer(value)
+  as.integer(min(as.numeric(value), .Machine$integer.max))
 }
 
 # `max-age` from a `Cache-Control` field, or `NA` when it is absent or
@@ -272,9 +291,18 @@ psl_next_check_at <- function(
 
 # May an ordinary check make a request now? `force = TRUE` is the explicit
 # override and always wins; an unknown boundary means nothing is being
-# suppressed, so the check proceeds. Otherwise the window holds until `now`
-# reaches the boundary.
-psl_check_allowed <- function(next_check_at, now, force = FALSE) {
+# suppressed, so the check proceeds. Otherwise the window holds until `now` is
+# within the slack of the boundary.
+#
+# A check that lies in the future was made while the clock was wrong, and so
+# was one whose boundary is further away than any window reaches. Neither may
+# hold back a check until that day comes (#32).
+psl_check_allowed <- function(
+  next_check_at,
+  now,
+  force = FALSE,
+  checked_at = NA_character_
+) {
   if (isTRUE(force)) {
     return(TRUE)
   }
@@ -283,7 +311,10 @@ psl_check_allowed <- function(next_check_at, now, force = FALSE) {
   if (is.na(next_check_at) || is.na(now)) {
     return(TRUE)
   }
-  now >= next_check_at
+  wait <- as.numeric(difftime(next_check_at, now, units = "secs"))
+  wait <= psl_courtesy_slack_seconds ||
+    wait > psl_courtesy_cap_seconds ||
+    isTRUE(psl_as_time(checked_at) > now)
 }
 
 # ---------------------------------------------------------------------------
@@ -305,7 +336,11 @@ psl_as_time <- function(x) {
     if (length(x) != 1L) {
       return(psl_na_time())
     }
-    return(as.POSIXct(x, tz = "UTC"))
+    # Not as.POSIXct(x, tz = "UTC"), which reads the clock time of a POSIXlt
+    # from another time zone as UTC.
+    x <- as.POSIXct(x)
+    attr(x, "tzone") <- "UTC"
+    return(x)
   }
   if (is.character(x) && length(x) == 1L && !is.na(x)) {
     return(psl_parse_time(x))

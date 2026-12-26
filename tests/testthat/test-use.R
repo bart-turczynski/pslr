@@ -65,7 +65,14 @@ test_that("psl_use('path') rejects a file missing an official section", {
   )
   expect_error(
     psl_use("path", path = only_icann),
-    "both an ICANN and a PRIVATE section"
+    "needs an ICANN and a PRIVATE section .*, each with at least one rule"
+  )
+})
+
+test_that("a folder is no list file", {
+  local_pslr_clean()
+  expect_no_warning(
+    expect_error(psl_use("path", path = tempdir()), "source file not found")
   )
 })
 

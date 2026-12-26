@@ -47,7 +47,12 @@ psl_parse_abort <- function(reason, line = NULL) {
   } else {
     sprintf("PSL parse error at line %d: %s", line, reason)
   }
-  stop(errorCondition(message, line = line, class = "pslr_parse_error"))
+  stop(errorCondition(
+    message,
+    reason = reason,
+    line = line,
+    class = "pslr_parse_error"
+  ))
 }
 
 # Single source of truth for the rule-table schema: an ordered, named list of
@@ -226,7 +231,7 @@ psl_rule_token <- function(line) {
 
 psl_abort_uncanonical <- function(token, number) {
   psl_parse_abort(
-    sprintf("rule '%s' could not be canonicalized", psl_redact_text(token)),
+    sprintf("rule '%s' could not be canonicalized", trunc_for_msg(token)),
     number
   )
 }
@@ -245,7 +250,7 @@ psl_check_exception_depth <- function(kind, depth, number) {
 
 psl_build_rule_record <- function(token, section, number) {
   parsed <- psl_parse_rule_content(token, number)
-  normalized <- punycoder::host_normalize(parsed$literal)
+  normalized <- psl_normalize_host(parsed$literal)
   if (is.na(normalized)) {
     psl_abort_uncanonical(token, number)
   }
@@ -292,11 +297,16 @@ parse_psl_lines <- function(lines) {
   lines <- psl_declare_utf8(lines)
   psl_validate_source_lines(lines)
 
-  n <- length(lines)
-  # Preallocate one slot per source line -- an upper bound on accepted rules --
+  # Leave out comments and lines without a token at once. The loop below costs
+  # much more for each line.
+  marker_like <- grepl(psl_marker_like_re, lines)
+  token_like <- !startsWith(lines, "//") & grepl("^[^[:space:]]", lines)
+  read <- which(marker_like | token_like)
+
+  # Preallocate one slot per line to read -- an upper bound on accepted rules --
   # and fill by a running index, so the columns never grow with `c()`. Trimmed
   # to the real count by `finalize_psl_rules()` after the scan.
-  out <- new_psl_rules(n)
+  out <- new_psl_rules(length(read))
   columns <- names(out)
   count <- 0L
 
@@ -306,7 +316,7 @@ parse_psl_lines <- function(lines) {
   # s8.1). Count how often each is opened so a second BEGIN aborts.
   section_opens <- c(icann = 0L, private = 0L)
 
-  for (i in seq_len(n)) {
+  for (i in read) {
     line <- lines[i]
 
     marker <- psl_read_marker(line, i)
@@ -340,7 +350,10 @@ parse_psl_lines <- function(lines) {
   }
 
   if (!is.na(section)) {
-    psl_parse_abort(sprintf("section '%s' is never closed", section), n)
+    psl_parse_abort(
+      sprintf("section '%s' is never closed", section),
+      length(lines)
+    )
   }
 
   finalize_psl_rules(out, count)
@@ -349,8 +362,8 @@ parse_psl_lines <- function(lines) {
 #' Read and parse a Public Suffix List `.dat` file
 #'
 #' Internal. Thin reader that loads a UTF-8 PSL source file and delegates to
-#' `parse_psl_lines()`. Performs no byte-size limiting and no network access;
-#' those belong to the data-raw pipeline and the refresh path.
+#' `parse_psl_bytes()`. Performs no byte-size limiting and no network access;
+#' those belong to `psl_load_source()` and the refresh path.
 #'
 #' @param path A single readable file path.
 #' @return The rule table from `parse_psl_lines()`.
@@ -365,36 +378,76 @@ read_psl_file <- function(path) {
       psl_redact_path(path)
     ))
   }
-  lines <- psl_read_lines(path)
-  # readLines() drops the rest of a line after a NUL byte without a word, which
-  # would make another rule of it. Read twice instead of looking at the bytes,
-  # because file() also opens a compressed list.
-  cut <- which(lines != psl_read_lines(path, skip_nul = TRUE))
-  if (length(cut)) {
-    psl_parse_abort("source holds a NUL byte", cut[1L])
-  }
-  parse_psl_lines(lines)
+  parse_psl_bytes(psl_read_bytes(path, limit = Inf))
 }
 
-# The lines of a list file, at most `n` of them.
+# Parse the bytes of a list file.
+parse_psl_bytes <- function(bytes) {
+  if (psl_is_compressed(bytes)) {
+    psl_parse_abort("source is a compressed file: decompress it first")
+  }
+  # readLines() drops the rest of a line after a NUL byte without a word, which
+  # would make another rule of it.
+  nul <- which(bytes == as.raw(0L))
+  if (length(nul)) {
+    before <- sum(bytes[seq_len(nul[1L])] == charToRaw("\n"))
+    psl_parse_abort("source holds a NUL byte", before + 1L)
+  }
+  parse_psl_lines(psl_byte_lines(bytes))
+}
+
+# The bytes of a file as they are, up to a little more than `limit` of them, so
+# that the caller can tell a file that is over it. Reading stops there whatever
+# the file says about its size. "rb" because file() decompresses in mode "r".
+psl_read_bytes <- function(path, limit = psl_max_source_bytes()) {
+  con <- file(path, open = "rb")
+  on.exit(close(con))
+  chunks <- list(raw())
+  size <- 0
+  repeat {
+    chunk <- readBin(con, "raw", n = 65536L)
+    chunks[[length(chunks) + 1L]] <- chunk
+    size <- size + length(chunk)
+    if (!length(chunk) || size > limit) {
+      return(unlist(chunks))
+    }
+  }
+}
+
+# Do these bytes start like one of the formats a list may be packed in? In
+# order: gzip, bzip2, xz, zstd. None of them starts a valid list, so this only
+# makes the error a useful one.
+psl_is_compressed <- function(bytes) {
+  starts <- list(
+    as.raw(c(0x1f, 0x8b)),
+    charToRaw("BZh"),
+    as.raw(c(0xfd, 0x37, 0x7a, 0x58, 0x5a)),
+    as.raw(c(0x28, 0xb5, 0x2f, 0xfd))
+  )
+  any(vapply(starts, \(x) identical(bytes[seq_along(x)], x), logical(1L)))
+}
+
+# The lines in the bytes of a list file, at most `n` of them, without a byte
+# order mark.
 #
 # `encoding = "UTF-8"` on readLines() DECLARES the bytes are UTF-8 and marks
 # the result accordingly; it does not transcode. A `file(encoding = "UTF-8")`
 # connection would instead convert into the native encoding, which is lossy
 # under a non-UTF-8 locale: under LC_ALL=C it aborts the read at the first
 # non-ASCII byte, silently truncating the list. The PSL is defined as UTF-8,
-# so declaring it is both correct and locale-independent. "native.enc" converts
-# nothing, where the default follows the user's `encoding` option.
-psl_read_lines <- function(path, n = -1L, skip_nul = FALSE) {
-  con <- file(path, open = "r", encoding = "native.enc")
+# so declaring it is both correct and locale-independent.
+psl_byte_lines <- function(bytes, n = -1L) {
+  if (identical(bytes[1:3], as.raw(c(0xef, 0xbb, 0xbf)))) {
+    bytes <- bytes[-(1:3)]
+  }
+  con <- rawConnection(bytes)
   on.exit(close(con))
-  readLines(
-    con,
-    n = n,
-    warn = FALSE,
-    encoding = "UTF-8",
-    skipNul = skip_nul
-  )
+  readLines(con, n = n, warn = FALSE, encoding = "UTF-8")
+}
+
+# The lines of a list file, at most `n` of them.
+psl_read_lines <- function(path, n = -1L) {
+  psl_byte_lines(psl_read_bytes(path), n = n)
 }
 
 # ---------------------------------------------------------------------------

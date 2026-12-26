@@ -314,10 +314,10 @@ test_that("a refresh parses each list at most once", {
     list(status = 304L)
   ))
   parsed <- new.env(parent = emptyenv())
-  read_list <- read_psl_file
-  local_mocked_bindings(read_psl_file = function(path) {
+  parse <- parse_psl_lines
+  local_mocked_bindings(parse_psl_lines = function(lines) {
     parsed$n <- parsed$n + 1L
-    read_list(path)
+    parse(lines)
   })
   parses <- function(...) {
     parsed$n <- 0L

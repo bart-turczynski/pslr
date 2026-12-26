@@ -293,12 +293,14 @@ psl_check_optional_string <- function(value, what) {
   invisible(NULL)
 }
 
+# Any three digits. A status from 600 on is invalid and counts as a failure of
+# the server (RFC 9110, 15), which is for `psl_response_class()` to say.
 psl_check_response_status <- function(status) {
   ok <- is.integer(status) &&
     length(status) == 1L &&
     !is.na(status) &&
     status >= 100L &&
-    status <= 599L
+    status <= 999L
   if (!ok) {
     stop("`status` must be a single HTTP status code.", call. = FALSE)
   }
@@ -386,9 +388,11 @@ psl_require_response_status <- function(response, request_url = NA_character_) {
 # names it quotes taken out first: a host can come from a redirect target, and
 # "Could not resolve host: filesize.example" is a DNS failure, not a size limit
 # (PSLR-mlnfdltl).
+#
+# The only callback pslr sets is the one that stops at the size ceiling.
 psl_curl_reason <- function(message, class = character()) {
   codes <- c(
-    limit = "^curl_error_filesize_exceeded$",
+    limit = "^curl_error_(filesize_exceeded|aborted_by_callback)$",
     timeout = "^curl_error_operation_timedout$",
     dns = "^curl_error_couldnt_resolve_(host|proxy)$",
     tls = "^curl_error_(ssl_|peer_failed_verification$|use_ssl_failed$)",
@@ -403,7 +407,7 @@ psl_curl_reason <- function(message, class = character()) {
   message <- iconv(message, from = "latin1", to = "ASCII", sub = "byte")
   message <- psl_curl_strip_hosts(psl_ascii_lower(message))
   patterns <- c(
-    limit = "file ?size|maximum file size",
+    limit = "file ?size|maximum file size|callback",
     timeout = "timed out|timeout|operation too slow",
     dns = "resolve host|resolve proxy|name or service not known",
     tls = "ssl|tls|certificate|handshake",
@@ -434,6 +438,12 @@ psl_curl_strip_hosts <- function(message) {
 
 # Build the libcurl handle for one request. No automatic retries are configured
 # anywhere: a failed refresh is reported, never silently repeated.
+#
+# The body is asked for and stored as the server holds it. A `NULL`
+# `accept_encoding` also stops libcurl from decoding one that comes encoded
+# anyway, so the bytes received are the bytes written. The progress callback
+# stops the transfer at the ceiling also when the server does not announce a
+# size, where `maxfilesize_large` does nothing before libcurl 8.4.0.
 psl_curl_handle <- function(request) {
   handle <- curl::new_handle(
     followlocation = FALSE,
@@ -441,7 +451,9 @@ psl_curl_handle <- function(request) {
     timeout = as.numeric(request$timeout),
     maxfilesize_large = as.numeric(request$max_bytes),
     useragent = psl_user_agent(),
-    accept_encoding = "gzip"
+    accept_encoding = NULL,
+    noprogress = FALSE,
+    progressfunction = \(down, up) down[[2L]] <= request$max_bytes
   )
   if (length(request$headers)) {
     curl::handle_setheaders(handle, .list = as.list(request$headers))
@@ -456,8 +468,8 @@ psl_curl_transport <- function(request) {
   if (!requireNamespace("curl", quietly = TRUE)) {
     stop(psl_refresh_transport_error(
       paste0(
-        "psl_refresh() needs the 'curl' package to download lists over https; ",
-        "install it or set the `pslr.transport` option to a custom transport."
+        "psl_refresh() needs the 'curl' package to download lists. Run ",
+        "install.packages(\"curl\")."
       ),
       reason = "no_transport",
       request_url = request$url
@@ -491,9 +503,8 @@ psl_curl_failed <- function(cnd, request) {
   ))
 }
 
-# Assemble the response, enforcing the decoded-body ceiling on what actually
-# landed on disk. `maxfilesize_large` only guards what libcurl transfers, so a
-# compressed body that expands past the ceiling is caught here instead.
+# Assemble the response, enforcing the ceiling once more on what actually
+# landed on disk.
 psl_curl_response <- function(fetched, request) {
   status <- as.integer(fetched$status_code)
   size <- file.size(request$destfile)
@@ -529,12 +540,19 @@ psl_curl_response <- function(fetched, request) {
 # header by header, and psl_normalize_headers() deals with the bytes of each
 # header on its own: a header that is valid UTF-8 is read exactly as sent. An
 # all-ASCII block, the usual case, is parsed without touching the session's
-# locale (PSLR-mlnfdltl).
+# locale (PSLR-mlnfdltl). libcurl puts the trailers of a chunked response into
+# a block of their own at the end, so the block to read is the last one that
+# starts with a status line.
 psl_curl_headers <- function(headers) {
   if (is.raw(headers) && any(headers >= as.raw(0x80))) {
     ctype <- Sys.getlocale("LC_CTYPE")
     on.exit(Sys.setlocale("LC_CTYPE", ctype), add = TRUE)
     Sys.setlocale("LC_CTYPE", "C")
+  }
+  blocks <- curl::parse_headers(headers, multiple = TRUE)
+  responses <- Filter(\(block) startsWith(block[1L], "HTTP/"), blocks)
+  if (length(responses)) {
+    headers <- paste(responses[[length(responses)]], collapse = "\r\n")
   }
   curl::parse_headers_list(headers)
 }

@@ -49,6 +49,11 @@ psl_source_checksum <- function(path) {
   paste0("sha256:", psl_sha256_file(path))
 }
 
+# The same for bytes already read.
+psl_bytes_checksum <- function(bytes) {
+  paste0("sha256:", digest::digest(bytes, algo = "sha256", serialize = FALSE))
+}
+
 # Do these bytes match a checksum? Bytes that cannot be read do not. `expected`
 # is an identity the caller already validated, so a value that is not one is a
 # caller bug, and errors rather than reading as a mismatch.
@@ -193,7 +198,9 @@ psl_commit_plan <- function(request_url, plan) {
   }
   psl_publish_refresh(
     request_url,
-    path = if (plan$publish_snapshot) plan$path else NULL,
+    # Whether these bytes are published already is looked at under the publish
+    # lock. Until then, a prune in another session can remove them.
+    path = if (is.na(plan$path)) NULL else plan$path,
     checksum = plan$checksum,
     descriptor = plan$descriptor,
     state = plan$state,
@@ -325,7 +332,9 @@ psl_check_refresh_dots <- function(...) {
 #'
 #' Revalidates the Public Suffix List against its source and publishes any
 #' changed bytes into the user cache. This is the only function in the package
-#' that accesses the network, and only when you call it explicitly.
+#' that accesses the network, and only when you call it explicitly. It needs
+#' the \pkg{curl} package, which pslr does not install:
+#' `install.packages("curl")`.
 #'
 #' @param url Absolute `https` URL of the list source. Defaults to the official
 #'   list. URLs with another scheme, embedded credentials, a query string, or a
@@ -365,10 +374,11 @@ psl_check_refresh_dots <- function(...) {
 #' deduplicated. Publication is append-only: snapshot bytes and their descriptor
 #' are written before any reference to them, so an interrupted refresh never
 #' exposes a dangling reference. Refreshes of one source are serialized across
-#' processes; a second concurrent refresh of the same source makes no request
-#' and signals a `pslr_refresh_busy` error. So does a refresh that was suspended
-#' for so long, more than 15 minutes, that another process has taken over; it
-#' saves nothing more. A failed refresh records only a coarse attempt and
+#' processes: a second one waits up to 10 seconds for the first, then goes on.
+#' If the first is still running, it makes no request and signals a
+#' `pslr_refresh_busy` error. So does a refresh that was suspended for so long,
+#' more than 15 minutes, that another process has taken over; it saves nothing
+#' more. A failed refresh records only a coarse attempt and
 #' leaves the selected snapshot and the active matcher untouched.
 #' A refused address is a `pslr_refresh_url_policy_error`, and a list that
 #' cannot be saved a `pslr_refresh_publication_error`.

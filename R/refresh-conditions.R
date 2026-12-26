@@ -92,16 +92,20 @@ psl_redact_path <- function(path) {
   if (grepl(address, rest, useBytes = TRUE)) psl_redact_text(path) else path
 }
 
-# Does the file exist? For a path that R cannot name the answer is no: R warns
-# about one and quotes it, or on Windows stops. Where R drops the top bit of a
-# byte, it would open another file: "list1.dat" for "list\xb1.dat" (#27).
+# Is there a file, and not a folder? For a path that R cannot name the answer
+# is no: R warns about one and quotes it, or on Windows stops. Where R drops the
+# top bit of a byte, it would open another file: "list1.dat" for "list\xb1.dat"
+# (#27).
 psl_file_exists <- function(path) {
   if (
     Encoding(path) == "unknown" && !psl_is_ascii(path) && psl_drops_top_bit()
   ) {
     return(FALSE)
   }
-  suppressWarnings(tryCatch(file.exists(path), error = \(cnd) FALSE))
+  suppressWarnings(tryCatch(
+    file.exists(path) && !dir.exists(path),
+    error = \(cnd) FALSE
+  ))
 }
 
 # ---------------------------------------------------------------------------
