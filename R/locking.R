@@ -189,9 +189,14 @@ psl_lock_assert_held <- function(name, what) {
 psl_lock_busy_condition <- function(name, timeout) {
   errorCondition(
     sprintf(
-      "Timed out after %s seconds waiting for the \"%s\" lock.",
+      paste0(
+        "Timed out after %s seconds waiting for the lock %s. Another R ",
+        "session is using the pslr cache. If that session has ended, its lock ",
+        "expires %s minutes after it was taken."
+      ),
       format(timeout),
-      name
+      psl_lock_path(name),
+      format(ceiling(psl_lock_stale_after() / 60))
     ),
     lock = name,
     timeout = timeout,
@@ -214,6 +219,11 @@ psl_lock_lost_condition <- function(name) {
     timeout = NA_real_,
     class = c("pslr_lock_lost", "pslr_lock_busy", "pslr_busy_error")
   )
+}
+
+# A lock nobody can get, however long they wait.
+psl_lock_unavailable_condition <- function(...) {
+  errorCondition(sprintf(...), class = "pslr_lock_unavailable")
 }
 
 # ---------------------------------------------------------------------------
@@ -274,13 +284,10 @@ psl_lock_dir_problem <- function() {
 psl_lock_require_dir <- function() {
   problem <- psl_lock_dir_problem()
   if (!is.null(problem)) {
-    stop(errorCondition(
-      sprintf(
-        "The pslr cache in %s cannot be written: %s.",
-        psl_cache_dir(),
-        problem
-      ),
-      class = "pslr_lock_unavailable"
+    stop(psl_lock_unavailable_condition(
+      "The pslr cache in %s cannot be written: %s.",
+      psl_cache_dir(),
+      problem
     ))
   }
   invisible(NULL)
@@ -400,6 +407,11 @@ psl_lock_age <- function(path) {
   as.numeric(difftime(psl_now(), mtime, units = "secs"))
 }
 
+psl_lock_is_stale <- function(path) {
+  age <- psl_lock_age(path)
+  !is.na(age) && age >= psl_lock_stale_after()
+}
+
 # Drop a lock artifact that is older than the staleness horizon. Returns TRUE
 # when something was removed, so the caller retries the ordinary exclusive
 # create rather than assuming it now owns the lock.
@@ -412,8 +424,7 @@ psl_lock_reclaim_stale <- function(path) {
   # Before the age: a lock that is replaced after this has another token, and
   # one that was replaced before it is not old.
   tokens <- psl_lock_tokens(path)
-  age <- psl_lock_age(path)
-  if (is.na(age) || age < psl_lock_stale_after()) {
+  if (!psl_lock_is_stale(path)) {
     return(FALSE)
   }
   psl_lock_refuse_foreign(path)
@@ -427,18 +438,36 @@ psl_lock_refuse_foreign <- function(path) {
     return(invisible(NULL))
   }
   present <- list.files(path, all.files = TRUE, no.. = TRUE)
-  foreign <- present[!grepl("^token-", present) & present != psl_lock_note]
-  if (length(foreign)) {
-    stop(errorCondition(
-      sprintf(
-        paste0(
-          "The lock folder %s holds something pslr did not write: %s. ",
-          "Delete that folder and try again."
-        ),
-        path,
-        foreign[1L]
+  ours <- (grepl("^token-", present) | present == psl_lock_note) &
+    !dir.exists(file.path(path, present))
+  if (!all(ours)) {
+    stop(psl_lock_unavailable_condition(
+      paste0(
+        "The lock folder %s holds something pslr did not write: %s. Move what ",
+        "you want to keep, delete that folder, and try again."
       ),
-      class = "pslr_lock_unavailable"
+      path,
+      present[!ours][1L]
+    ))
+  }
+  invisible(NULL)
+}
+
+# Stop at the end of a wait when waiting longer would not have helped: the lock
+# is still there although it is stale, because the folder of a session that
+# ended cannot be deleted, or its name belongs to a link that leads nowhere. R
+# does not recognize such a link on Windows.
+psl_lock_refuse_stuck <- function(path) {
+  absent <- !file.exists(path)
+  taken <- basename(path) %in% list.files(dirname(path), all.files = TRUE)
+  dangling <- absent && taken && !file.exists(path)
+  if (dangling || psl_lock_is_stale(path)) {
+    stop(psl_lock_unavailable_condition(
+      paste0(
+        "The lock %s is left over from a session that ended, and pslr cannot ",
+        "delete it. Delete it and try again."
+      ),
+      path
     ))
   }
   invisible(NULL)
@@ -470,7 +499,8 @@ psl_lock_try_take <- function(name, path) {
 # Returns a lock handle on success and NULL when the wait expires, so a caller
 # can tell "acquired" from "busy" without catching a condition. The wait is
 # bounded by `timeout` measured on the injectable clock; a stale artifact is
-# reclaimed at most once per call. The lock folder is checked after the first
+# reclaimed at most once per call, and one that is still there at the end is an
+# error. The lock folder is checked after the first
 # failure, and again whenever the create failed although nobody holds the lock:
 # where no lock can be created at all, an error says why.
 psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
@@ -494,6 +524,7 @@ psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
       }
     }
     if (as.numeric(psl_now()) >= deadline) {
+      psl_lock_refuse_stuck(path)
       return(NULL)
     }
     psl_lock_sleep(psl_lock_retry_interval())

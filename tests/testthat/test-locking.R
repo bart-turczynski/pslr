@@ -97,6 +97,9 @@ test_that("a busy lock is a classed condition or NULL, as the caller asks", {
   )
   expect_s3_class(busy, "pslr_lock_busy")
   expect_identical(busy$lock, "publish")
+  # The message says where the lock is and how long a dead one counts.
+  expect_match(conditionMessage(busy), psl_lock_path("publish"), fixed = TRUE)
+  expect_match(conditionMessage(busy), "15 minutes")
   expect_null(psl_with_lock("publish", "never runs", on_busy = "null"))
 })
 
@@ -457,11 +460,12 @@ local_linked_folder <- function(at, env = parent.frame()) {
   file.create(file.path(folder, c("thesis.txt", "owner.rds", "sub/data.csv")))
   Sys.setFileTime(folder, Sys.time() - 3600)
   dir.create(dirname(at), recursive = TRUE, showWarnings = FALSE)
-  if (.Platform$OS.type == "windows") {
+  linked <- if (.Platform$OS.type == "windows") {
     Sys.junction(folder, at)
   } else {
     file.symlink(folder, at)
   }
+  stopifnot(linked, file.exists(file.path(at, "thesis.txt")))
   folder
 }
 
@@ -507,16 +511,77 @@ test_that("a lock keeps what pslr did not write (#30)", {
   age_lock("publish")
   expect_error(
     psl_lock_acquire("publish"),
-    "holds something pslr did not write: linked. Delete that folder",
+    "holds something pslr did not write: linked. Move what you want to keep",
     class = "pslr_lock_unavailable",
     fixed = TRUE
   )
-  expect_error(psl_cache_prune(), "did not write")
+  expect_error(
+    psl_cache_prune(),
+    "did not write",
+    class = "pslr_refresh_publication_error"
+  )
+  url <- "https://example.test/list.dat"
+  file.rename(path, psl_lock_path(psl_source_lock_name(url)))
+  expect_error(
+    psl_refresh(url),
+    "did not write",
+    class = "pslr_refresh_publication_error"
+  )
+  file.rename(psl_lock_path(psl_source_lock_name(url)), path)
   expect_length(list.files(folder, recursive = TRUE), 3L)
   # A release takes its own files out and leaves the rest.
   expect_false(psl_lock_remove(path, "token-old"))
   expect_identical(list.files(path), "linked")
   expect_length(list.files(folder, recursive = TRUE), 3L)
+})
+
+test_that("a folder with the name of a lock's own file is foreign (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  for (name in c("owner.rds", "token-old")) {
+    dir.create(file.path(path, name), recursive = TRUE)
+    file.create(file.path(path, name, "thesis.txt"))
+    age_lock("publish")
+    expect_error(
+      psl_lock_acquire("publish"),
+      paste("did not write:", name),
+      class = "pslr_lock_unavailable"
+    )
+    expect_true(file.exists(file.path(path, name, "thesis.txt")))
+    unlink(path, recursive = TRUE)
+  }
+})
+
+test_that("an old lock that cannot be deleted is reported as such (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  local_mocked_bindings(psl_lock_remove = \(...) FALSE)
+  expect_null(psl_lock_acquire("publish"))
+  age_lock("publish")
+  expect_error(
+    psl_lock_acquire("publish"),
+    "pslr cannot delete it",
+    class = "pslr_lock_unavailable"
+  )
+})
+
+test_that("a link to nothing that cannot be deleted is reported (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  link <- psl_lock_path("publish")
+  folder <- local_linked_folder(link)
+  unlink(folder, recursive = TRUE)
+  # As on Windows, where R sees no link there.
+  local_mocked_bindings(psl_lock_is_symlink = \(path) FALSE)
+  expect_error(
+    psl_lock_acquire("publish"),
+    "pslr cannot delete it",
+    class = "pslr_lock_unavailable"
+  )
+  unlink(link)
 })
 
 test_that("a lock whose taking is interrupted is not left held", {

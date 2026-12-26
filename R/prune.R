@@ -145,8 +145,9 @@ psl_prune_source_reference <- function(read) {
 }
 
 # Persistent references across the whole store: the selection plus every
-# source. `provable` is FALSE as soon as one stream cannot be read at its
-# newest generation, or holds a record in a newer format anywhere.
+# source. They are all there is only when no stream holds a record in a newer
+# format anywhere (`newer`), and each can be read at its newest generation;
+# otherwise `damage` says which one cannot and how to repair it.
 psl_prune_references <- function() {
   sources <- psl_read_source_streams()
   refs <- c(
@@ -157,9 +158,43 @@ psl_prune_references <- function() {
   newer <- unlist(lapply(reads, psl_store_newer_generations))
   checksums <- vapply(refs, \(r) r$checksum, character(1L))
   trust <- vapply(refs, \(r) r$status, character(1L))
+  damaged <- which(!trust %in% c("empty", "ok"))
   list(
     checksums = unique(checksums[!is.na(checksums)]),
-    provable = !length(newer) && all(trust %in% c("empty", "ok"))
+    newer = length(newer) > 0L,
+    damage = if (length(damaged)) {
+      psl_prune_damage_message(damaged[1L] - 1L, sources)
+    }
+  )
+}
+
+# What is damaged, and the call that repairs it. `at` is the number of the
+# source stream, or 0 for the selection. An address that may hold a login is
+# not shown, nor is one known when no record of the stream can be read; then
+# only the folder is left to name.
+psl_prune_damage_message <- function(at, sources) {
+  if (at == 0L) {
+    return(paste(
+      "The record of the selected list is damaged. To repair it, run",
+      "psl_refresh()."
+    ))
+  }
+  url <- psl_redact_url(sources[[at]]$record$request_url)
+  if (is.na(url)) {
+    return(sprintf(
+      paste(
+        "A record in %s is damaged. To repair it, run psl_refresh() with each",
+        "address you use, or delete the folder of the source you no longer use."
+      ),
+      psl_sources_dir()
+    ))
+  }
+  sprintf(
+    paste(
+      "The record of the source %s is damaged. To repair it, run",
+      "psl_refresh() with that address."
+    ),
+    url
   )
 }
 
@@ -176,15 +211,18 @@ psl_prune_active_checksum <- function() {
 # ---------------------------------------------------------------------------
 
 # When these bytes were first received, in seconds, or `NA` when no readable
-# descriptor records it.
+# descriptor records it, or when the bytes themselves are gone.
 psl_prune_first_retrieved <- function(checksum) {
+  if (!file.exists(psl_snapshot_bytes_path(checksum))) {
+    return(NA_real_)
+  }
   descriptor <- psl_read_snapshot_descriptor(checksum)
   as.numeric(psl_as_time(descriptor$first_retrieved_at))
 }
 
 # Unreferenced snapshots that are not covered by `keep`, newest retrieval kept
-# first. A snapshot with no readable descriptor has no retrieval time to defend
-# it and sorts last, so an orphaned half is collected before real history;
+# first. A snapshot without one of its halves has no retrieval time to defend it
+# and sorts last, so an orphaned half is collected before real history;
 # checksum breaks ties, which makes the order deterministic.
 psl_prune_collectable <- function(candidates, keep) {
   if (!length(candidates)) {
@@ -217,6 +255,29 @@ psl_prune_leftovers <- function() {
   )
   paths[!psl_is_link(paths) & utils::file_test("-f", paths)]
 }
+
+# The files a killed refresh left: a body it was downloading, or a file it had
+# not renamed yet. No live one is that old, because the lock its writer holds
+# stops counting at the same age.
+psl_part_leftovers <- function() {
+  dirs <- c(
+    psl_snapshot_dir(),
+    psl_selection_stream_dir(),
+    list.files(psl_sources_dir(), full.names = TRUE)
+  )
+  dirs <- c(psl_cache_dir(), dirs[dir.exists(dirs) & !psl_is_link(dirs)])
+  paths <- list.files(
+    dirs,
+    pattern = "^(pslr-body-|tmp-)[0-9a-f]+[.]part$",
+    full.names = TRUE
+  )
+  paths <- paths[!psl_is_link(paths) & utils::file_test("-f", paths)]
+  paths[vapply(paths, psl_lock_is_stale, logical(1L))]
+}
+
+# Delete them, in passing: they were never part of the cache, so neither a
+# refresh nor a prune reports them.
+psl_part_clean <- function() psl_unlink(psl_part_leftovers())
 
 # The leftovers still in use: the file the active list was read from, which
 # `psl_use("path")` accepts, and those a published snapshot is stored in through
@@ -330,17 +391,22 @@ psl_prune_remove <- function(collectable, leftovers) {
 
 # The whole decision, under the publish lock: read every reference, protect
 # what they name, and collect the rest. When one stream cannot be read, or a
-# newer pslr wrote anything here, nothing at all goes, leftovers included. A
-# cache with no snapshot has no selection that verifies, so there is nothing to
-# collect in it either.
+# newer pslr wrote anything here, nothing at all goes, leftovers included, and a
+# warning says why. A cache with no snapshot has no selection that verifies, so
+# there is nothing to collect in it either.
 psl_prune_locked <- function(keep) {
   published <- psl_snapshots_published()
-  if (!length(published)) {
-    return(psl_prune_result(list()))
-  }
   references <- psl_prune_references()
-  newer <- vapply(published, psl_snapshot_is_newer, logical(1L))
-  if (!references$provable || any(newer)) {
+  newer <- references$newer ||
+    any(vapply(published, psl_snapshot_is_newer, logical(1L)))
+  if (!newer) {
+    psl_part_clean()
+  }
+  problem <- if (newer) psl_newer_format_message() else references$damage
+  if (!is.null(problem)) {
+    warning("No list was deleted from the cache. ", problem, call. = FALSE)
+  }
+  if (!is.null(problem) || !length(published)) {
     return(psl_prune_result(list()))
   }
   protected <- c(references$checksums, psl_prune_active_checksum())
@@ -381,13 +447,15 @@ psl_prune_locked <- function(keep) {
 #' timestamps changes mtime but not the fact of when the bytes were received,
 #' so first retrieval is the only stable order for history.
 #'
-#' Pruning runs under the cache's publication lock and removes only complete
-#' `.dat`/`.rds` snapshot pairs, so it can never leave a reference pointing at
-#' bytes that are gone. Snapshot state pslr cannot fully read is treated as a
-#' reference it cannot see: if any source or selection stream is damaged, or a
-#' newer pslr wrote anything in the cache in a format this version cannot read,
-#' nothing is collected at all, and the damage is left visible rather than
-#' quietly erased.
+#' Pruning runs under the cache's publication lock and removes a snapshot's two
+#' files, `.dat` and `.rds`, together, or the one that is left when the other is
+#' gone, so it can never leave a reference pointing at bytes that are gone.
+#' Snapshot state pslr cannot fully read is treated as a reference it cannot
+#' see: if any source or selection stream is damaged, or a newer pslr wrote
+#' anything in the cache in a format this version cannot read, no snapshot is
+#' deleted, and a warning says what to repair.
+#' Files that an interrupted refresh left behind are deleted once they are 15
+#' minutes old, by a prune and by the next refresh. They are not in the result.
 #' Pruning never reads or writes the reminder preference, which is configuration
 #' and lives outside the cache.
 #'
@@ -428,9 +496,9 @@ psl_prune_locked <- function(keep) {
 #'   [psl_refresh()], which publishes the snapshots this reclaims; [psl_use()].
 #' @examples
 #' # Deleting cached snapshots is never a side effect of running an example:
-#' if (interactive()) {
-#'   psl_cache_prune() # keep referenced snapshots plus one more
-#'   psl_cache_prune(keep = 0) # keep only referenced snapshots
+#' \dontrun{
+#' psl_cache_prune() # keep referenced snapshots plus one more
+#' psl_cache_prune(keep = 0) # keep only referenced snapshots
 #' }
 #' @export
 psl_cache_prune <- function(keep = 1L) {

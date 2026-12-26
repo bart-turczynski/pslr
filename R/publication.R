@@ -11,7 +11,8 @@
 #
 # Steps 1 and 2 create content only; steps 3 and 4 create references. An
 # interrupt therefore leaves at worst unreferenced snapshot bytes -- reclaimed
-# later by pruning -- and never a dangling reference. Source state and
+# later by pruning -- and `.part` files, which the next refresh or prune
+# deletes, but never a dangling reference. Source state and
 # selection are deliberately not one transaction: an interrupt between them can
 # expose newer source knowledge alongside the older safe selection, which a
 # later refresh repairs.
@@ -583,6 +584,8 @@ psl_publish_refresh <- function(
     } else {
       NA_character_
     }
+    # Last, so that the bytes of this refresh are no longer among them.
+    psl_part_clean()
     list(
       checksum = identity,
       source_state = source_path,

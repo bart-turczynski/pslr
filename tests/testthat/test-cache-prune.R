@@ -256,7 +256,7 @@ test_that("a damaged source stream protects every snapshot", {
     "recovered"
   )
 
-  removed <- psl_cache_prune(keep = 0L)
+  expect_warning(removed <- psl_cache_prune(keep = 0L), "is damaged")
 
   # The unreadable generation could name anything, so nothing is collectable.
   expect_identical(nrow(removed), 0L)
@@ -271,7 +271,7 @@ test_that("a damaged selection stream protects every snapshot", {
   corrupt_newest_generation(psl_selection_stream_dir())
   expect_identical(psl_read_selection()$status, "corrupt")
 
-  removed <- psl_cache_prune(keep = 0L)
+  expect_warning(removed <- psl_cache_prune(keep = 0L), "is damaged")
 
   expect_identical(nrow(removed), 0L)
   expect_true(all(snapshot_pair_exists(unreferenced)))
@@ -448,7 +448,8 @@ test_that("an old cache survives a prune while the current one is damaged", {
     if (!identical(what, "damaged source record")) {
       expect_error(psl_use("cache"), info = what)
     }
-    expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L, info = what)
+    removed <- suppressWarnings(psl_cache_prune(keep = 0L))
+    expect_identical(nrow(removed), 0L, info = what)
 
     expect_true(all(file.exists(old)), info = what)
     expect_identical(tree_fingerprint(dir), before, info = what)
@@ -511,7 +512,8 @@ test_that("nothing is pruned while anything is in a newer format", {
     newer[[what]](stale)
     psl_with_publish_lock(NULL)
     before <- folder_state(psl_cache_dir())
-    expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L, info = what)
+    expect_warning(removed <- psl_cache_prune(keep = 0L), "newer pslr")
+    expect_identical(nrow(removed), 0L, info = what)
     after <- folder_state(psl_cache_dir())
     expect_identical(after[c("path", "md5")], before[c("path", "md5")])
   }
@@ -526,7 +528,8 @@ test_that("a source folder that cannot be listed protects every snapshot", {
   # A file where the folder of all sources belongs, which root cannot list
   # either.
   writeLines("not a folder", file.path(psl_cache_dir(), "sources"))
-  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+  expect_warning(removed <- psl_cache_prune(keep = 0L), "is damaged")
+  expect_identical(nrow(removed), 0L)
   expect_true(all(snapshot_pair_exists(stale)))
 })
 
@@ -557,7 +560,8 @@ test_that("a file in place of a source's folder is damage", {
     psl_source_stream_name("https://a.example/l.dat")
   )
   writeLines("not a folder", damaged)
-  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+  expect_warning(removed <- psl_cache_prune(keep = 0L), "is damaged")
+  expect_identical(nrow(removed), 0L)
   unlink(damaged)
   expect_identical(psl_cache_prune(keep = 0L)$checksum, stale)
 })
@@ -576,4 +580,95 @@ test_that("a leftover that stores the selected list survives", {
   removed <- psl_cache_prune(keep = 0L)
   expect_identical(removed$bytes_path, old[["marker"]])
   expect_true(psl_snapshot_verified(selected))
+})
+
+test_that("a prune that deletes no list says why (#37)", {
+  local_pslr_clean()
+  url <- "https://mirror.example/list.dat"
+  lists <- replicate(4L, publish_prune_bytes())
+  publish_prune_selection(lists[1L])
+  source <- psl_source_stream_dir(url)
+  publish_prune_source(lists[3L], url)
+  publish_prune_source(lists[4L], url)
+  corrupt_newest_generation(source)
+  # An older record still names the address.
+  expect_warning(removed <- psl_cache_prune(0), url, fixed = TRUE)
+  expect_identical(nrow(removed), 0L)
+  for (file in list.files(source, full.names = TRUE)) {
+    writeLines("not an rds file", file)
+  }
+  expect_warning(psl_cache_prune(0), psl_sources_dir(), fixed = TRUE)
+  # The way out that the warning names.
+  unlink(source, recursive = TRUE)
+  expect_no_warning(removed <- psl_cache_prune(0))
+  expect_identical(nrow(removed), 3L)
+  corrupt_newest_generation(psl_selection_stream_dir())
+  expect_warning(psl_cache_prune(0), "selected list is damaged")
+})
+
+test_that("files of a killed refresh go once they are old (#37)", {
+  sweeps <- list(
+    prune = \() psl_cache_prune(),
+    refresh = \() psl_refresh("https://example.test/list.dat", force = TRUE)
+  )
+  for (sweep in sweeps) {
+    local_pslr_clean()
+    local_fake_transport(list(list(path = write_test_list())))
+    psl_refresh("https://example.test/list.dat")
+    dirs <- c(
+      psl_cache_dir(),
+      psl_snapshot_dir(),
+      psl_selection_stream_dir(),
+      list.dirs(psl_sources_dir(), recursive = FALSE)
+    )
+    old <- file.path(dirs, c("pslr-body-1a2b.part", rep("tmp-1a2b.part", 3L)))
+    new <- file.path(dirs, c("pslr-body-3c4d.part", rep("tmp-3c4d.part", 3L)))
+    # Names pslr does not give, and a folder.
+    foreign <- file.path(psl_cache_dir(), c("thesis.part", "tmp-1a2b.part.txt"))
+    folder <- file.path(psl_snapshot_dir(), "tmp-5e6f.part")
+    dir.create(folder)
+    file.create(old, new, foreign)
+    Sys.setFileTime(c(old, foreign, folder), Sys.time() - 3600)
+    expect_length(old, 4L)
+    sweep()
+    expect_false(any(file.exists(old)))
+    expect_true(all(file.exists(c(new, foreign, folder))))
+  }
+})
+
+test_that("a list whose bytes are gone does not count as history (#37)", {
+  local_pslr_clean()
+  selected <- publish_prune_bytes()
+  publish_prune_selection(selected)
+  whole <- publish_prune_bytes(retrieved = "2024-01-01")
+  half <- publish_prune_bytes(retrieved = "2024-06-01")
+  unlink(psl_snapshot_bytes_path(half))
+  removed <- psl_cache_prune(keep = 1)
+  expect_identical(removed$checksum, half)
+  expect_true(all(snapshot_pair_exists(whole)))
+})
+
+test_that("a prune in the middle of a refresh does not make it fail (#37)", {
+  local_pslr_clean()
+  url <- "https://example.test/list.dat"
+  first <- write_test_list()
+  local_fake_transport(list(
+    list(path = first),
+    list(path = write_test_list("net")),
+    list(path = first)
+  ))
+  checksum <- psl_refresh(url)$checksum
+  psl_refresh(url, force = TRUE)
+  expect_true(all(snapshot_pair_exists(checksum)))
+  # Upstream goes back to the first list. Another session prunes that one after
+  # the download was accepted and before it is saved.
+  commit <- psl_commit_plan
+  local_mocked_bindings(psl_commit_plan = function(...) {
+    psl_cache_prune(keep = 0)
+    expect_false(any(snapshot_pair_exists(checksum)))
+    commit(...)
+  })
+  again <- psl_refresh(url, force = TRUE)
+  expect_identical(again$checksum, checksum)
+  expect_true(all(snapshot_pair_exists(checksum)))
 })
