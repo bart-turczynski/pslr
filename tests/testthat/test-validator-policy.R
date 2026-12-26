@@ -46,7 +46,8 @@ test_that("an unusable ETag falls back to Last-Modified", {
 
 test_that("only a quoted ETag is sent or stored (#35)", {
   date <- "Wed, 01 Jul 2026 00:00:00 GMT"
-  for (etag in c("*", "abc", "W/abc", "w/\"abc\"", "\"a\"b\"", "\"", "\"abc")) {
+  bare <- c("*", "abc", "W/abc", "w/\"abc\"", "\"a\"b\"", "\"", "\"abc")
+  for (etag in c(bare, "\"a b\"", "\"a\tb\"")) {
     request <- psl_validator_request(etag, date)
     expect_equal(request$validator, "last_modified")
     updated <- psl_validator_update(etag, date, c(ETag = etag))

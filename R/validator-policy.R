@@ -98,12 +98,18 @@ psl_validator_usable <- function(value) {
   !psl_has_control_bytes(value)
 }
 
-# Is `value` a usable entity tag? It needs the quotes (RFC 9110, 8.8.3). `*`
-# has none, and in `If-None-Match` it means any version, so that a server would
-# confirm whatever list is held (13.1.2).
+# Is `value` a usable entity tag? It needs the quotes, and allows no space or
+# control character between them (RFC 9110, 8.8.3). `*` has no quotes, and in
+# `If-None-Match` it means any version, so that a server would confirm whatever
+# list is held (13.1.2).
 psl_etag_usable <- function(value) {
   psl_validator_usable(value) &&
-    grepl("^(W/)?\"[^\"]*\"$", value, useBytes = TRUE)
+    grepl(
+      "^(W/)?\"[^\"\\x00-\\x20\\x7f]*\"\\z",
+      value,
+      perl = TRUE,
+      useBytes = TRUE
+    )
 }
 
 # The storable form of a validator: the value itself when usable, `NA` when

@@ -216,7 +216,7 @@ test_that("zero-length non-character input is a type error, not empty output", {
 test_that("an option counts whatever names or class its value has (#34)", {
   local_pslr_clean()
   # The bundled list, and settings that change the answer of every query.
-  hosts <- c("www.xn--bcher-kva.de", "a.xn--p1ai", "madeuptld", "blogspot.com")
+  hosts <- c("www.xn--bcher-kva.xn--p1ai", "madeuptld", "blogspot.com", "co.uk")
   options <- list(
     section = c("icann", "private"),
     output = "unicode",

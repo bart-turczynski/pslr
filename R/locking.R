@@ -305,8 +305,12 @@ psl_lock_new_token <- function() {
   paste0("token-", digest::digest(id, algo = "md5"))
 }
 
+psl_lock_token_regex <- "^token-[0-9a-f]{32}$"
+
 # The tokens in a lock folder: one, or none in the cases named at the top.
-psl_lock_tokens <- function(path) list.files(path, pattern = "^token-")
+psl_lock_tokens <- function(path) {
+  list.files(path, pattern = psl_lock_token_regex)
+}
 
 # Put this session's token into the folder it just created. Returns the token,
 # or NULL when the lock is not ours after all: another session can have replaced
@@ -438,7 +442,7 @@ psl_lock_refuse_foreign <- function(path) {
     return(invisible(NULL))
   }
   present <- list.files(path, all.files = TRUE, no.. = TRUE)
-  ours <- (grepl("^token-", present) | present == psl_lock_note) &
+  ours <- (grepl(psl_lock_token_regex, present) | present == psl_lock_note) &
     !dir.exists(file.path(path, present))
   if (!all(ours)) {
     stop(psl_lock_unavailable_condition(
@@ -498,17 +502,19 @@ psl_lock_try_take <- function(name, path) {
 #
 # Returns a lock handle on success and NULL when the wait expires, so a caller
 # can tell "acquired" from "busy" without catching a condition. The wait is
-# bounded by `timeout` measured on the injectable clock; a stale artifact is
-# reclaimed at most once per call, and one that is still there at the end is an
-# error. The lock folder is checked after the first
-# failure, and again whenever the create failed although nobody holds the lock:
-# where no lock can be created at all, an error says why.
+# bounded by `timeout`, measured on the injectable clock and by the time spent
+# asleep, because a clock that is set back meanwhile would stretch the wait. A
+# stale artifact is reclaimed at most once per call, and one that is still there
+# at the end is an error. The lock folder is checked after the first failure,
+# and again whenever the create failed although nobody holds the lock: where no
+# lock can be created at all, an error says why.
 psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
   psl_lock_guard_order(name)
   psl_dir_create_problem(psl_lock_dir())
   path <- psl_lock_path(name)
   deadline <- as.numeric(psl_now()) + as.numeric(timeout)
   reclaimed <- FALSE
+  slept <- 0
   repeat {
     lock <- psl_lock_try_take(name, path)
     if (!is.null(lock)) {
@@ -523,11 +529,12 @@ psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
         next
       }
     }
-    if (as.numeric(psl_now()) >= deadline) {
+    if (as.numeric(psl_now()) >= deadline || slept >= timeout) {
       psl_lock_refuse_stuck(path)
       return(NULL)
     }
     psl_lock_sleep(psl_lock_retry_interval())
+    slept <- slept + psl_lock_retry_interval()
   }
 }
 

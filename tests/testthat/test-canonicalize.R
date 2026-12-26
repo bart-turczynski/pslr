@@ -36,19 +36,21 @@ test_that("the documented invalid host shapes are rejected", {
   expect_true(all(status == "invalid"))
 })
 
-test_that("hyphens anywhere and underscores are part of a host", {
-  hosts <- c(
-    "r3---sn-abc.googlevideo.com" = "googlevideo.com",
-    "ab--cd.com" = "ab--cd.com",
-    "-a.b-.com" = "b-.com",
-    "foo_bar.example.com" = "example.com",
-    "_dmarc.example.com" = "example.com",
-    "www.a_b.co.uk" = "a_b.co.uk",
-    "a\uff3fb.com" = "a_b.com", # a full-width underscore
-    "www.\u00fc_b.com" = "xn--_b-wka.com",
-    "_dmarc.\u00fc--b.com" = "xn----b-goa.com"
+test_that("hyphens anywhere and underscores are part of a host (#42)", {
+  # Pairs, not names, which a Latin-9 session cannot hold.
+  pairs <- c(
+    c("r3---sn-abc.googlevideo.com", "googlevideo.com"),
+    c("ab--cd.com", "ab--cd.com"),
+    c("-a.b-.com", "b-.com"),
+    c("foo_bar.example.com", "example.com"),
+    c("_dmarc.example.com", "example.com"),
+    c("www.a_b.co.uk", "a_b.co.uk"),
+    c("a\uff3fb.com", "a_b.com"), # a full-width underscore
+    c("www.\u00fc_b.com", "xn--_b-wka.com"),
+    c("_dmarc.\u00fc--b.com", "xn----b-goa.com")
   )
-  expect_identical(registrable_domain(names(hosts)), unname(hosts))
+  host <- c(TRUE, FALSE)
+  expect_identical(registrable_domain(pairs[host]), pairs[!host])
   expect_identical(public_suffix("www.my_site.ck"), "my_site.ck")
   # Rules are read alike.
   path <- write_test_list(c("ab--cd.com", "foo_bar.com"))

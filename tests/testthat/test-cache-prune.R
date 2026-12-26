@@ -623,8 +623,13 @@ test_that("files of a killed refresh go once they are old (#37)", {
     )
     old <- file.path(dirs, c("pslr-body-1a2b.part", rep("tmp-1a2b.part", 3L)))
     new <- file.path(dirs, c("pslr-body-3c4d.part", rep("tmp-3c4d.part", 3L)))
-    # Names pslr does not give, and a folder.
-    foreign <- file.path(psl_cache_dir(), c("thesis.part", "tmp-1a2b.part.txt"))
+    # Names pslr does not give, or not there, and a folder.
+    dir.create(file.path(psl_sources_dir(), "mine"))
+    foreign <- c(
+      file.path(psl_cache_dir(), c("thesis.part", "tmp-1a2b.part")),
+      file.path(psl_snapshot_dir(), c("tmp-1a2b.part.txt", "pslr-body-1.part")),
+      file.path(psl_sources_dir(), "mine", "tmp-1a2b.part")
+    )
     folder <- file.path(psl_snapshot_dir(), "tmp-5e6f.part")
     dir.create(folder)
     file.create(old, new, foreign)

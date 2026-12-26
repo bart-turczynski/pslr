@@ -165,20 +165,19 @@ test_that("a rule the runtime normalizer refuses is named", {
   )
 })
 
-test_that("a mismatched Unicode version rebuilds from source", {
+test_that("another Unicode version or profile alone rebuilds from source", {
   local_pslr_clean()
-  testthat::local_mocked_bindings(
-    runtime_normalizer_meta = function() {
-      list(
-        normalizer = "punycoder",
-        normalizer_version = "9.9.9",
-        normalization_profile = "fake-profile",
-        unicode_version = "0.0.0"
-      )
-    }
-  )
+  # Not the installed punycoder's, which may differ from the shipped ones.
+  shipped <- pslr_bundled$meta[names(runtime_normalizer_meta())]
+  runtime <- shipped
+  testthat::local_mocked_bindings(runtime_normalizer_meta = \() runtime)
   psl_use("bundled")
-  expect_true(the_matcher$state$snapshot$rebuilt)
+  expect_false(the_matcher$state$snapshot$rebuilt)
+  for (field in c("normalization_profile", "unicode_version")) {
+    runtime <- replace(shipped, field, "0.0.0")
+    psl_use("bundled")
+    expect_true(the_matcher$state$snapshot$rebuilt, info = field)
+  }
   # The active matcher still resolves correctly after the in-memory rebuild.
   expect_identical(public_suffix("a.b.example.co.uk"), "co.uk")
   expect_identical(public_suffix("foo.github.io"), "github.io")

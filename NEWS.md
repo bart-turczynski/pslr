@@ -10,7 +10,7 @@ damaged cache. Read the first section before you upgrade.
 * **Breaking:** a cache last written by pslr 1.1.1 or earlier is no longer read. `psl_refresh()` downloads a current list; after that, `psl_cache_prune()` deletes the old files.
 * **Breaking:** a list with a one-label exception rule, such as `!com`, no longer loads. The official list has none.
 * **Breaking:** `psl_diff()` refuses a rule table with a rule that ends in a dot (`com.`) or a one-label exception (`!com`), as reading a list file does.
-* If your script calls `psl_use("cache")`, run `psl_refresh()` after you upgrade: your cached list can be older than the bundled one.
+* If your script calls `psl_use("cache")`, run `psl_refresh(force = TRUE)` after you upgrade: your cached list can be older than the bundled one.
 * A host with underscores (`a_b.example.com`), or with hyphens anywhere in a label (`r3---sn-x.example.com`), gets an answer instead of `NA` (WHATWG URL Standard). `NA` is no check for registrable names.
 * An IPv4 address in full-width digits or with ideographic full stops is `NA`, like the same address in ASCII.
 * `psl_use("path")`, `psl_engine("path")` and `psl_diff()` refuse a compressed list file. Decompress it first.
@@ -61,7 +61,7 @@ damaged cache. Read the first section before you upgrade.
 * `suffix_extract()` and `public_suffix_rule()` accept a character matrix.
 * An engine that was saved or sent to another R process stops with an error that says how to build it again, also for no hosts.
 * A list file may start with a byte order mark, and a folder given as `path` is refused by name.
-* `psl_diff()` names the argument and the rows when a rule table has conflicting or repeated rules.
+* `psl_diff()` names the rows of a rule table that conflict or repeat, and says which argument has a conflict.
 
 ## Text encodings
 

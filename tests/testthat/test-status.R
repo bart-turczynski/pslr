@@ -386,16 +386,24 @@ test_that("tampered snapshot bytes are unknown rather than confirmed", {
 test_that("a backwards clock yields NA ages and unknown, not a claim", {
   local_pslr_clean()
   checksum <- publish_status_bytes()
+  url <- "https://example.test/list.dat"
   publish_status_source(
     checksum,
-    checked_at = psl_format_time(status_now + 86400)
+    checked_at = psl_format_time(status_now + 86400),
+    url = url
   )
-  publish_status_selection(checksum)
+  publish_status_selection(checksum, url = url)
   skewed <- psl_status("cache", now = status_now)
   expect_identical(skewed$state, "unknown")
   expect_true(is.na(skewed$check_age_days))
   expect_true(is.na(skewed$check_due))
   expect_match(skewed$message, "clock")
+  # The list comes from another address than the one a bare call asks (#36).
+  expect_match(
+    skewed$message,
+    "psl_refresh(force = TRUE) with the address of its source",
+    fixed = TRUE
+  )
 })
 
 test_that("a future content date reports an unknown snapshot age", {

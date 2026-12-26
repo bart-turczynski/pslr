@@ -158,28 +158,33 @@ psl_accept_body <- function(response, request_url) {
   }
   # Warnings come after it, because under `options(warn = 2)` a duplicate rule
   # would otherwise read as an invalid list.
-  warnings <- list()
-  accepted <- tryCatch(
-    withCallingHandlers(
-      psl_load_source(path, "downloaded list"),
-      warning = function(cnd) {
-        warnings[[length(warnings) + 1L]] <<- cnd
-        tryInvokeRestart("muffleWarning")
-      }
-    ),
-    error = \(cnd) NULL
+  psl_warn_after(
+    tryCatch(psl_load_source(path, "downloaded list"), error = function(cnd) {
+      psl_unlink(path)
+      stop(psl_refresh_validation_error(
+        paste(
+          "Refresh refused: the downloaded list is not a valid Public Suffix",
+          "List."
+        ),
+        request_url = request_url
+      ))
+    })
   )
-  if (is.null(accepted)) {
-    psl_unlink(path)
-    stop(psl_refresh_validation_error(
-      "Refresh refused: the downloaded list is not a valid Public Suffix List.",
-      request_url = request_url
-    ))
-  }
+}
+
+# The value of `expr`, with its warnings held back until it is there. So a
+# handler inside `expr` never takes a warning for the error it becomes under
+# `options(warn = 2)`.
+psl_warn_after <- function(expr) {
+  warnings <- list()
+  value <- withCallingHandlers(expr, warning = function(cnd) {
+    warnings[[length(warnings) + 1L]] <<- cnd
+    tryInvokeRestart("muffleWarning")
+  })
   for (cnd in warnings) {
     warning(cnd)
   }
-  accepted
+  value
 }
 
 # ---------------------------------------------------------------------------

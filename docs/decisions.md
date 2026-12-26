@@ -565,7 +565,7 @@ Status: **accepted** (3–1; the dissent is recorded above).
 **Decision.** Since 1.3.0 pslr neither reads nor migrates the cache that 1.1.1
 and earlier wrote (`current.rds` plus `psl-<hex>.dat`), and it verifies no MD5
 checksum. When such a cache is all there is, `psl_use("cache")` and
-`psl_diff("cache")` fail with a message that says so, and `psl_status("cache")`
+`psl_diff("bundled", "cache")` fail with a message that says so, and `psl_status("cache")`
 is `missing` with the same message. The marker is checked for existence only and
 never opened. `psl_cache_prune()` deletes the old files, but only when every
 record stream can be read and the selected snapshot verifies.
@@ -594,7 +594,7 @@ at the source it was asked for and at the list that source named last, and stops
 before it takes a lock or makes a request, with a `pslr_refresh_schema_error`
 that says to update pslr. It looks again under the source lock and under the
 publish lock. `psl_use("cache")` and
-`psl_diff("cache")` give the same message when the newest selection is the newer
+`psl_diff("bundled", "cache")` give the same message when the newest selection is the newer
 one; `psl_status()` reports `unknown` with it; `psl_cache_prune()` deletes
 nothing when anything in the cache is in a newer format. A snapshot descriptor
 in a newer format is a stored record like the others and gets the same answers. Any other unsupported version is damage, which

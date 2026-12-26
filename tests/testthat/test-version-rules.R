@@ -44,6 +44,15 @@ test_that("the bundled list reports runtime normalizer identifiers", {
   )
 })
 
+test_that("the normalizer version is the loaded one, not the installed (#39)", {
+  loaded <- unname(getNamespaceVersion("punycoder"))
+  local_mocked_bindings(
+    packageVersion = \(...) package_version("99.0"),
+    .package = "utils"
+  )
+  expect_identical(runtime_normalizer_meta()$normalizer_version, loaded)
+})
+
 test_that("checksum carries an algorithm prefix and path is typed NA", {
   local_pslr_clean()
   v <- psl_version()

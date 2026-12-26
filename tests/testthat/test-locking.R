@@ -13,6 +13,9 @@ local_fake_clock <- function(step = 1, .env = parent.frame()) {
   state
 }
 
+# The name of another session's token.
+fake_token <- function(id) paste0("token-", digest::digest(id, algo = "md5"))
+
 # Record sleep requests instead of performing them.
 local_recording_sleep <- function(.env = parent.frame()) {
   state <- new.env(parent = emptyenv())
@@ -167,6 +170,17 @@ test_that("a stale lock artifact does not by itself imply ownership", {
   lock <- psl_lock_acquire("publish")
   expect_s3_class(lock, "psl_lock")
   psl_lock_release(lock)
+})
+
+test_that("a wait ends in time when the clock stands still or goes back", {
+  local_lock_cache()
+  sleeps <- local_recording_sleep()
+  local_fake_clock(step = -1)
+  withr::local_options(pslr.lock_timeout = 5, pslr.lock_retry_interval = 1)
+  dir.create(psl_lock_path("publish"), recursive = TRUE)
+  local_mocked_bindings(psl_lock_age = \(path) 0)
+  expect_null(psl_lock_acquire("publish"))
+  expect_length(sleeps$calls, 5L)
 })
 
 test_that("the clock seam must supply a real time", {
@@ -392,17 +406,17 @@ test_that("only the lock whose age was read is removed", {
   replace_lock <- function() {
     unlink(path, recursive = TRUE)
     dir.create(path)
-    file.create(file.path(path, "token-other"))
+    file.create(file.path(path, fake_token("other")))
   }
   dir.create(path, recursive = TRUE)
-  file.create(file.path(path, "token-gone"))
+  file.create(file.path(path, fake_token("gone")))
   # Another session removes the stale lock too, and is faster.
   local_mocked_bindings(psl_lock_age = function(path) {
     replace_lock()
     3600
   })
   expect_false(psl_lock_reclaim_stale(path))
-  expect_identical(list.files(path), "token-other")
+  expect_identical(list.files(path), fake_token("other"))
 })
 
 test_that("the lock of an older pslr is respected, then taken over", {
@@ -425,10 +439,10 @@ test_that("the lock of an older pslr is respected, then taken over", {
 test_that("a release leaves no lock behind when another token is there", {
   local_lock_cache()
   lock <- psl_lock_acquire("publish")
-  late <- file.path(lock$path, "token-late")
+  late <- file.path(lock$path, fake_token("late"))
   file.create(late)
   psl_lock_release(lock)
-  expect_identical(list.files(lock$path), "token-late")
+  expect_identical(list.files(lock$path), fake_token("late"))
   # What the late session does when it sees two tokens.
   psl_lock_delete(late)
   expect_true(psl_lock_delete_folder(lock$path))
@@ -439,11 +453,14 @@ test_that("two sessions in one lock folder do not both get the lock", {
   withr::local_options(pslr.lock_timeout = 0, pslr.lock_try_create = \(p) TRUE)
   path <- psl_lock_path("publish")
   dir.create(path, recursive = TRUE)
-  file.create(file.path(path, "token-other"))
+  file.create(file.path(path, fake_token("other")))
   expect_null(psl_lock_acquire("publish"))
-  expect_identical(list.files(path), "token-other")
+  expect_identical(list.files(path), fake_token("other"))
   # The other one is an older pslr, which writes a note and no token.
-  file.rename(file.path(path, "token-other"), file.path(path, "owner.rds"))
+  file.rename(
+    file.path(path, fake_token("other")),
+    file.path(path, "owner.rds")
+  )
   expect_null(psl_lock_acquire("publish"))
   expect_identical(list.files(path), "owner.rds")
   # The folder is gone before the token is written.
@@ -506,7 +523,7 @@ test_that("a lock keeps what pslr did not write (#30)", {
   withr::local_options(pslr.lock_timeout = 0)
   path <- psl_lock_path("publish")
   dir.create(path, recursive = TRUE)
-  file.create(file.path(path, c("owner.rds", "token-old")))
+  file.create(file.path(path, c("owner.rds", fake_token("old"))))
   folder <- local_linked_folder(file.path(path, "linked"))
   age_lock("publish")
   expect_error(
@@ -530,16 +547,31 @@ test_that("a lock keeps what pslr did not write (#30)", {
   file.rename(psl_lock_path(psl_source_lock_name(url)), path)
   expect_length(list.files(folder, recursive = TRUE), 3L)
   # A release takes its own files out and leaves the rest.
-  expect_false(psl_lock_remove(path, "token-old"))
+  expect_false(psl_lock_remove(path, fake_token("old")))
   expect_identical(list.files(path), "linked")
   expect_length(list.files(folder, recursive = TRUE), 3L)
+})
+
+test_that("a file that only starts like a token is foreign (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  notes <- file.path(psl_lock_path("publish"), "token-notes.txt")
+  dir.create(dirname(notes), recursive = TRUE)
+  file.create(notes)
+  age_lock("publish")
+  expect_error(
+    psl_lock_acquire("publish"),
+    "did not write: token-notes.txt",
+    class = "pslr_lock_unavailable"
+  )
+  expect_true(file.exists(notes))
 })
 
 test_that("a folder with the name of a lock's own file is foreign (#30)", {
   local_lock_cache()
   withr::local_options(pslr.lock_timeout = 0)
   path <- psl_lock_path("publish")
-  for (name in c("owner.rds", "token-old")) {
+  for (name in c("owner.rds", fake_token("old"))) {
     dir.create(file.path(path, name), recursive = TRUE)
     file.create(file.path(path, name, "thesis.txt"))
     age_lock("publish")

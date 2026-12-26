@@ -128,6 +128,8 @@ test_that("a duplicate rule is no invalid list where warnings stop (#38)", {
   expect_warning(psl_refresh(url), "dropped 1 duplicate rule")
   withr::local_options(warn = 2)
   expect_error(psl_refresh(url, force = TRUE), "dropped 1 duplicate rule")
+  # Nor is the cached one, which a skip activates.
+  expect_error(psl_refresh(url, activate = TRUE), "dropped 1 duplicate rule")
 })
 
 test_that("psl_use('cache') activates the selected v2 snapshot", {

@@ -170,18 +170,18 @@ psl_refresh_engine <- function(plan) {
 # older pslr accepted and this one does not. The parser's own message can quote
 # the list, so it stays out, as it does for a response body.
 psl_refresh_engine_classed <- function(plan) {
-  tryCatch(
+  psl_warn_after(tryCatch(
     psl_refresh_engine(plan),
     error = function(cnd) {
       stop(psl_refresh_validation_error(
         paste(
           "Refresh failed: this pslr cannot use the cached list of this",
-          "source. psl_use(\"cache\") says why."
+          "source. If the cache selects that list, psl_use(\"cache\") says why."
         ),
         request_url = plan$request_url
       ))
     }
-  )
+  ))
 }
 
 # Commit one plan. A skip observed nothing, so it appends no source-state

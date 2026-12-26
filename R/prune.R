@@ -263,13 +263,16 @@ psl_part_leftovers <- function() {
   dirs <- c(
     psl_snapshot_dir(),
     psl_selection_stream_dir(),
-    list.files(psl_sources_dir(), full.names = TRUE)
+    list.files(psl_sources_dir(), "^sha256-[0-9a-f]{64}$", full.names = TRUE)
   )
-  dirs <- c(psl_cache_dir(), dirs[dir.exists(dirs) & !psl_is_link(dirs)])
-  paths <- list.files(
-    dirs,
-    pattern = "^(pslr-body-|tmp-)[0-9a-f]+[.]part$",
-    full.names = TRUE
+  dirs <- dirs[dir.exists(dirs) & !psl_is_link(dirs)]
+  paths <- c(
+    list.files(
+      psl_cache_dir(),
+      "^pslr-body-[0-9a-f]+[.]part$",
+      full.names = TRUE
+    ),
+    list.files(dirs, "^tmp-[0-9a-f]+[.]part$", full.names = TRUE)
   )
   paths <- paths[!psl_is_link(paths) & utils::file_test("-f", paths)]
   paths[vapply(paths, psl_lock_is_stale, logical(1L))]

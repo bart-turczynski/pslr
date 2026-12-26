@@ -529,8 +529,8 @@ and the `keep` most recently first-retrieved snapshots beyond those. It also
 deletes the files pslr 1.1.1 and earlier left directly in the cache folder
 (`current.rds` and `psl-<hex>.dat`), but only when the selected cache snapshot
 verifies; `keep` does not apply to them. It runs
-under the publication lock, removes only complete bytes/descriptor pairs,
-collects nothing at all when any source or selection stream is unreadable, and
+under the publication lock, removes a snapshot's bytes and descriptor together,
+or the one that is left when the other is gone, collects nothing at all when any source or selection stream is unreadable, and
 never touches the reminder preference. It does not change the active engine or
 its in-memory result cache; the similarly named internal in-memory match-result
 cache is a different subsystem entirely.
@@ -609,8 +609,8 @@ because request URLs of custom sources may be private.
 
 `pslr` installs no scheduler, runs no daemon, and starts no background request.
 Periodic refreshing is the caller's choice of external scheduler invoking
-`pslr::psl_refresh()`; over-scheduling is harmless because the courtesy window
-is enforced inside the call.
+`pslr::psl_refresh()`. The courtesy window is enforced inside the call, so extra
+runs after a successful check make no request; after a failed one each run does.
 
 `psl_outdated()` is removed. Its Boolean answer conflated content age with
 knowledge of the remote endpoint, and it could not describe a refreshed snapshot
@@ -754,7 +754,9 @@ layout is not by itself acceptance evidence.
   stream. `psl_refresh()` stops before any request with a
   `pslr_refresh_schema_error`, and every message about it says to update pslr.
 - A failed refresh never advances `checked_at`, `retrieved_at`, the source
-  checksum, or the selected cache generation.
+  checksum, or the selected cache generation, with one exception: when only the
+  last step fails, the selection, the validated list is already saved and the
+  source record names it. The next refresh then selects it.
 - Every reference a published selection or source-state generation adds is to a
   resolvable, verified snapshot (the record of a failed attempt repeats the
   reference before it); published generation files are never

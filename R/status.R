@@ -119,10 +119,13 @@ psl_status_ambiguous_message <- function() {
   )
 }
 
-psl_status_skew_message <- function() {
-  paste(
-    "The local clock is behind the last recorded check, so the age of that",
-    "check is unknown. Correct the clock, then run psl_refresh(force = TRUE)."
+psl_status_skew_message <- function(request_url) {
+  sprintf(
+    paste(
+      "The local clock is behind the last recorded check, so the age of that",
+      "check is unknown. Correct the clock, then run %s."
+    ),
+    psl_refresh_advice(request_url, "force = TRUE")
   )
 }
 
@@ -420,7 +423,7 @@ psl_status_claim <- function(inspected, source, now, interval) {
       fields,
       list(
         state = "unknown",
-        message = psl_status_skew_message()
+        message = psl_status_skew_message(source$request_url)
       )
     ))
   }
