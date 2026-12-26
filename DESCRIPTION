@@ -10,11 +10,12 @@ Description: A focused implementation of the Public Suffix List (PSL). Bundles a
     reproducible, pinned PSL snapshot and implements the official prevailing-rule
     algorithm to answer public-suffix (eTLD) and registrable-domain (eTLD+1)
     queries. Distinguishes ICANN and PRIVATE rule sections, accepts Unicode and
-    ASCII hostnames via 'punycoder' canonicalization, and supports an explicit,
-    validated offline refresh path. The matcher is compiled with 'cpp11' and
-    requires no external system library. Used as the PSL engine by the 'rurl'
-    package.
+    ASCII hostnames via 'punycoder' canonicalization. Works offline, and can
+    download and validate a newer list on request. The matcher is compiled with
+    'cpp11' and requires no external system library. Used as the PSL engine by
+    the 'rurl' package. The list is described at <https://publicsuffix.org/>.
 License: MIT + file LICENSE
+Copyright: See inst/NOTICE for the bundled Public Suffix List (MPL-2.0).
 Language: en-US
 URL: https://bart-turczynski.gitlab.io/pslr/,
     https://gitlab.com/bart-turczynski/pslr,
@@ -38,7 +39,7 @@ Suggests:
     knitr,
     rmarkdown,
     rosv,
-    testthat (>= 3.0.0),
+    testthat (>= 3.2.0),
     withr
 Config/testthat/edition: 3
 VignetteBuilder: knitr

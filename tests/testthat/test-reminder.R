@@ -318,6 +318,29 @@ test_that("a cache that selects another list is not what to activate", {
   expect_no_match(custom, "psl_use", fixed = TRUE)
 })
 
+test_that("the same list selected from another source is not advised", {
+  # psl_use("cache") would change which source the active list belongs to.
+  local_pslr_clean()
+  local_reminder_session()
+  psl_reminder(enable = TRUE)
+  url <- "https://lists.example/psl.dat"
+  newer <- publish_reminder_bytes("newer.example")
+  active <- publish_reminder_bytes()
+  checked_at <- psl_format_time(psl_now())
+  select <- function(checksum, url) {
+    psl_with_publish_lock(psl_publish_selection(checksum, request_url = url))
+  }
+  psl_with_publish_lock(
+    psl_publish_source_state(url, checksum = newer, checked_at = checked_at)
+  )
+  select(active, url)
+  psl_use("cache")
+  select(newer, "https://other.example/l.dat")
+  message <- gsub("\\s+", " ", reminder_message())
+  expect_match(message, "psl_refresh(activate = TRUE)", fixed = TRUE)
+  expect_no_match(message, "psl_use", fixed = TRUE)
+})
+
 test_that("a cache from before the bundled list is no update (#21)", {
   # The list that pslr 1.2.2 had bundled, as downloaded in September 2026.
   local_pslr_clean()
@@ -373,4 +396,18 @@ test_that("no reminder path makes a network request", {
   suppressPackageStartupMessages(psl_reminder_attach())
   suppressPackageStartupMessages(psl_reminder_attach())
   expect_identical(request_count(transport), 0L)
+})
+
+test_that("repeating a preference writes nothing, and changes are trimmed", {
+  local_pslr_clean()
+  files <- \() list.files(psl_reminder_stream_dir())
+  for (i in 1:3) {
+    psl_reminder(enable = TRUE)
+  }
+  expect_length(files(), 1L)
+  for (every in 1:20) {
+    psl_reminder(enable = TRUE, every = every)
+  }
+  expect_length(files(), psl_stream_keep())
+  expect_identical(psl_reminder()$interval, 20L)
 })

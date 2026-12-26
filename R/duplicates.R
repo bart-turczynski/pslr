@@ -21,10 +21,16 @@
 #' @param rules A rule table as returned by `parse_psl_lines()`.
 #' @param mode `"strict"` for the maintainer build pipeline; `"lenient"` for
 #'   runtime refresh and custom-path loads.
+#' @param unit What `rules$line` counts, for messages: lines of a file, or rows
+#'   of a table.
 #' @return The rule table with exact same-section duplicates removed under
 #'   `"lenient"`, unchanged otherwise, with reset row names.
 #' @noRd
-apply_duplicate_policy <- function(rules, mode = c("strict", "lenient")) {
+apply_duplicate_policy <- function(
+  rules,
+  mode = c("strict", "lenient"),
+  unit = "line"
+) {
   mode <- match.arg(mode)
   if (nrow(rules) == 0L) {
     return(rules)
@@ -36,14 +42,14 @@ apply_duplicate_policy <- function(rules, mode = c("strict", "lenient")) {
   conflict_group <- paste0(rules$section, " ", rules$canonical_key)
   exact_group <- paste0(rules$section, " ", rules$canonical_rule)
 
-  psl_check_conflicts(rules, conflict_group)
+  psl_check_conflicts(rules, conflict_group, unit)
 
   dup <- duplicated(exact_group)
   if (any(dup)) {
     if (mode == "strict") {
       psl_report_strict_duplicates(rules, exact_group, dup)
     }
-    psl_warn_dropped_duplicates(rules, dup)
+    psl_warn_dropped_duplicates(rules, dup, unit)
     rules <- rules[!dup, , drop = FALSE]
     rownames(rules) <- NULL
   }
@@ -51,7 +57,7 @@ apply_duplicate_policy <- function(rules, mode = c("strict", "lenient")) {
 }
 
 # Abort if any (section, canonical_key) group carries more than one rule kind.
-psl_check_conflicts <- function(rules, conflict_group) {
+psl_check_conflicts <- function(rules, conflict_group, unit) {
   kinds_by_group <- split(rules$kind, conflict_group)
   conflicted <- vapply(
     kinds_by_group,
@@ -65,22 +71,22 @@ psl_check_conflicts <- function(rules, conflict_group) {
   idx <- which(conflict_group == group)
   psl_parse_abort(
     sprintf(
-      "conflicting rule kinds for '%s' in the %s section (lines %s): %s",
-      rules$canonical_key[idx[1]],
+      "conflicting rule kinds for '%s' in the %s section (%ss %s): %s",
+      trunc_for_msg(rules$canonical_key[idx[1]]),
       rules$section[idx[1]],
-      psl_collapse(rules$line[idx], ", "),
-      psl_collapse(unique(rules$kind[idx]), " vs ")
+      unit,
+      psl_first_few(rules$line[idx]),
+      paste(unique(rules$kind[idx]), collapse = " vs ")
     ),
     rules$line[idx[1]]
   )
 }
 
-psl_collapse <- function(x, sep) {
-  x <- as.character(x)
-  if (length(x) == 0L) {
-    return("")
-  }
-  Reduce(function(a, b) paste0(a, sep, b), x)
+# The first five of `x` as text, and how many more there are.
+psl_first_few <- function(x) {
+  more <- length(x) - 5L
+  shown <- toString(x[seq_len(min(5L, length(x)))])
+  if (more > 0L) sprintf("%s and %d more", shown, more) else shown
 }
 
 # Strict mode: any exact same-section duplicate is a hard error.
@@ -90,7 +96,7 @@ psl_report_strict_duplicates <- function(rules, exact_group, dup) {
   psl_parse_abort(
     sprintf(
       "duplicate rule '%s' in the %s section (first seen at line %d); %d total",
-      rules$canonical_rule[first_dup],
+      trunc_for_msg(rules$canonical_rule[first_dup]),
       rules$section[first_dup],
       rules$line[first_seen],
       sum(dup)
@@ -100,17 +106,18 @@ psl_report_strict_duplicates <- function(rules, exact_group, dup) {
 }
 
 # Lenient mode: emit a single summarizing warning before dropping duplicates.
-psl_warn_dropped_duplicates <- function(rules, dup) {
+psl_warn_dropped_duplicates <- function(rules, dup, unit) {
   first_dup <- which(dup)[1]
   warning(
     sprintf(
       paste0(
         "dropped %d duplicate rule(s), retaining the first occurrence of ",
-        "each; first duplicate: '%s' in the %s section at line %d"
+        "each; first duplicate: '%s' in the %s section at %s %d"
       ),
       sum(dup),
-      rules$canonical_rule[first_dup],
+      trunc_for_msg(rules$canonical_rule[first_dup]),
       rules$section[first_dup],
+      unit,
       rules$line[first_dup]
     ),
     call. = FALSE

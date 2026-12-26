@@ -37,8 +37,8 @@ returns \code{x} invisibly.
 }
 \description{
 Queries or sets whether attaching pslr with \code{library(pslr)} may print one
-offline freshness reminder per R session, and how many days of unconfirmed
-freshness it takes before that reminder applies.
+offline freshness reminder per R session, and how many days after its last
+check a list is due for another one.
 }
 \details{
 Reminders are off until you turn them on. The preference is configuration
@@ -57,7 +57,8 @@ usual, and it is emitted at most once per session -- detaching and
 reattaching does not repeat it.
 
 The message appears only for the three states where local evidence supports
-advice: \code{"never_checked"}, \code{"check_due"}, and \code{"update_available"}. For
+advice: \code{"never_checked"}, \code{"check_due"}, and \code{"update_available"}. A list
+that was never checked gives it at once, whatever the interval. For
 \code{"update_available"} the newer snapshot is already stored locally, so the
 message suggests activating it with \code{psl_use("cache")} when that is the
 snapshot the cache selects, and with \code{psl_refresh(activate = TRUE)}
@@ -83,4 +84,3 @@ options(old)
 \seealso{
 \code{\link[=psl_status]{psl_status()}}, \code{\link[=psl_refresh]{psl_refresh()}}, \code{\link[=psl_use]{psl_use()}}
 }
-\keyword{internal}

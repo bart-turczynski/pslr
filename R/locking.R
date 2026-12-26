@@ -189,9 +189,14 @@ psl_lock_assert_held <- function(name, what) {
 psl_lock_busy_condition <- function(name, timeout) {
   errorCondition(
     sprintf(
-      "Timed out after %s seconds waiting for the \"%s\" lock.",
+      paste0(
+        "Timed out after %s seconds waiting for the lock %s. Another R ",
+        "session is using the pslr cache. If that session has ended, its lock ",
+        "expires %s minutes after it was taken."
+      ),
       format(timeout),
-      name
+      psl_lock_path(name),
+      format(ceiling(psl_lock_stale_after() / 60))
     ),
     lock = name,
     timeout = timeout,
@@ -216,13 +221,20 @@ psl_lock_lost_condition <- function(name) {
   )
 }
 
+# A lock nobody can get, however long they wait.
+psl_lock_unavailable_condition <- function(...) {
+  errorCondition(sprintf(...), class = "pslr_lock_unavailable")
+}
+
 # ---------------------------------------------------------------------------
 # A cache folder that cannot hold a lock
 # ---------------------------------------------------------------------------
 
 # Create one folder and the folders above it. Returns why that failed, as R
 # words it, or NULL. `dir.create(recursive = TRUE)` is not used because it goes
-# on after a parent on a read-only disk and then names the wrong reason.
+# on after a parent on a read-only disk and then names the wrong reason, and
+# because it stops on an unmarked UTF-8 path in an EUC-JP session. On Windows
+# and in R 4.1, dirname() stops there too, so no such folder works.
 psl_dir_create_problem <- function(path) {
   parent <- dirname(path)
   # The root of a Windows drive that does not exist is its own parent.
@@ -251,7 +263,13 @@ psl_lock_dir_problem <- function() {
     }
   }
   probe <- tempfile("probe-", tmpdir = psl_lock_dir())
-  on.exit(psl_unlink(probe, recursive = TRUE), add = TRUE)
+  on.exit(
+    {
+      psl_unlink(file.path(probe, "file"))
+      psl_lock_delete_folder(probe)
+    },
+    add = TRUE
+  )
   problem <- psl_dir_create_problem(probe)
   if (!is.null(problem)) {
     return(problem)
@@ -266,13 +284,10 @@ psl_lock_dir_problem <- function() {
 psl_lock_require_dir <- function() {
   problem <- psl_lock_dir_problem()
   if (!is.null(problem)) {
-    stop(errorCondition(
-      sprintf(
-        "The pslr cache in %s cannot be written: %s.",
-        psl_cache_dir(),
-        problem
-      ),
-      class = "pslr_lock_unavailable"
+    stop(psl_lock_unavailable_condition(
+      "The pslr cache in %s cannot be written: %s.",
+      psl_cache_dir(),
+      problem
     ))
   }
   invisible(NULL)
@@ -290,8 +305,12 @@ psl_lock_new_token <- function() {
   paste0("token-", digest::digest(id, algo = "md5"))
 }
 
+psl_lock_token_regex <- "^token-[0-9a-f]{32}$"
+
 # The tokens in a lock folder: one, or none in the cases named at the top.
-psl_lock_tokens <- function(path) list.files(path, pattern = "^token-")
+psl_lock_tokens <- function(path) {
+  list.files(path, pattern = psl_lock_token_regex)
+}
 
 # Put this session's token into the folder it just created. Returns the token,
 # or NULL when the lock is not ours after all: another session can have replaced
@@ -320,14 +339,24 @@ psl_lock_sign <- function(path) {
 # Deleting the token comes last but one, so that all that follows it is deleting
 # an empty folder, which fails when another session has put anything in it. What
 # is deleted before it is a note that a lock with a token does not depend on.
+#
+# Only what pslr writes is deleted, by name and never recursively. Where the
+# lock is a link, looking inside would show the files of another folder, so only
+# the link goes. Another session can put its own lock there meanwhile, and that
+# call does not delete a folder with a token in it. On Windows only `unlink()`
+# deletes a link to a folder; it does not follow one.
 psl_lock_remove <- function(path, tokens) {
-  present <- list.files(path, all.files = TRUE, no.. = TRUE)
-  if (!all(tokens %in% present)) {
+  if (psl_lock_is_link(path)) {
+    psl_lock_delete(path)
+    if (.Platform$OS.type == "windows" && psl_lock_is_link(path)) {
+      psl_unlink(path, recursive = TRUE)
+    }
+    return(!psl_lock_is_link(path))
+  }
+  if (!all(tokens %in% list.files(path))) {
     return(FALSE)
   }
-  for (entry in present[!startsWith(present, "token-")]) {
-    psl_unlink(file.path(path, entry), recursive = TRUE)
-  }
+  psl_unlink(file.path(path, psl_lock_note))
   for (token in tokens) {
     if (!psl_lock_delete(file.path(path, token))) {
       return(FALSE)
@@ -336,12 +365,28 @@ psl_lock_remove <- function(path, tokens) {
   psl_lock_delete_folder(path)
 }
 
+# Is the lock a link? Only Windows needs the comparison of paths, and only there
+# may it decide: a live lock that is taken for a link would be deleted whole.
+psl_lock_is_link <- function(path) {
+  psl_lock_is_symlink(path) ||
+    (.Platform$OS.type == "windows" && file.exists(path) && psl_is_link(path))
+}
+
+# `Sys.readlink()` is `NA` where there is nothing, and "" on Windows.
+psl_lock_is_symlink <- function(path) {
+  target <- Sys.readlink(path)
+  !is.na(target) && nzchar(target)
+}
+
 # Delete a lock folder if it is empty. Returns TRUE when it is gone.
 psl_lock_delete_folder <- function(path) {
   psl_lock_delete(path)
   # The call above deletes no folder on Windows, where only this check is left.
-  if (.Platform$OS.type == "windows" && !length(list.files(path))) {
-    psl_unlink(path, recursive = TRUE)
+  if (.Platform$OS.type == "windows") {
+    present <- list.files(path, all.files = TRUE, no.. = TRUE)
+    if (!length(present)) {
+      psl_unlink(path, recursive = TRUE)
+    }
   }
   !dir.exists(path)
 }
@@ -374,18 +419,72 @@ psl_lock_age <- function(path) {
   as.numeric(difftime(psl_now(), mtime, units = "secs"))
 }
 
+# Too old, or dated so far in the future that the clock was wrong when it was
+# taken: such a lock would hold until that day comes.
+psl_lock_is_stale <- function(path) {
+  age <- psl_lock_age(path)
+  !is.na(age) && abs(age) >= psl_lock_stale_after()
+}
+
 # Drop a lock artifact that is older than the staleness horizon. Returns TRUE
 # when something was removed, so the caller retries the ordinary exclusive
 # create rather than assuming it now owns the lock.
 psl_lock_reclaim_stale <- function(path) {
+  # Nobody holds a lock that is a link, and its age would be that of what it
+  # points to.
+  if (psl_lock_is_symlink(path)) {
+    return(psl_lock_remove(path, character()))
+  }
   # Before the age: a lock that is replaced after this has another token, and
   # one that was replaced before it is not old.
   tokens <- psl_lock_tokens(path)
-  age <- psl_lock_age(path)
-  if (is.na(age) || age < psl_lock_stale_after()) {
+  if (!psl_lock_is_stale(path)) {
     return(FALSE)
   }
+  psl_lock_refuse_foreign(path)
   psl_lock_remove(path, tokens)
+}
+
+# Stop at a stale lock with files in it that pslr did not write. They are not
+# pslr's to delete, and the lock would stay busy for ever without a word.
+psl_lock_refuse_foreign <- function(path) {
+  if (psl_lock_is_link(path)) {
+    return(invisible(NULL))
+  }
+  present <- list.files(path, all.files = TRUE, no.. = TRUE)
+  ours <- (grepl(psl_lock_token_regex, present) | present == psl_lock_note) &
+    !dir.exists(file.path(path, present))
+  if (!all(ours)) {
+    stop(psl_lock_unavailable_condition(
+      paste0(
+        "The lock folder %s holds something pslr did not write: %s. Move what ",
+        "you want to keep, delete that folder, and try again."
+      ),
+      path,
+      present[!ours][1L]
+    ))
+  }
+  invisible(NULL)
+}
+
+# Stop at the end of a wait when waiting longer would not have helped: the lock
+# is still there although it is stale, because the folder of a session that
+# ended cannot be deleted, or its name belongs to a link that leads nowhere. R
+# does not recognize such a link on Windows.
+psl_lock_refuse_stuck <- function(path) {
+  absent <- !file.exists(path)
+  taken <- basename(path) %in% list.files(dirname(path), all.files = TRUE)
+  dangling <- absent && taken && !file.exists(path)
+  if (dangling || psl_lock_is_stale(path)) {
+    stop(psl_lock_unavailable_condition(
+      paste0(
+        "The lock %s is left over from a session that ended, and pslr cannot ",
+        "delete it. Delete it and try again."
+      ),
+      path
+    ))
+  }
+  invisible(NULL)
 }
 
 # Create and sign one lock folder. Returns the lock handle, or NULL.
@@ -394,26 +493,38 @@ psl_lock_try_take <- function(name, path) {
   if (is.null(token)) {
     return(NULL)
   }
+  lock <- structure(
+    list(name = name, path = path, token = token),
+    class = "psl_lock"
+  )
+  # An interrupt before the caller has the handle would leave the lock held for
+  # the rest of the session.
+  taken <- FALSE
+  on.exit(if (!taken) psl_lock_release(lock), add = TRUE)
   psl_lock_state$held <- c(psl_lock_state$held, name)
   psl_lock_state$proof[[name]] <- file.path(path, token)
   psl_lock_stamp(path)
-  structure(list(name = name, path = path, token = token), class = "psl_lock")
+  taken <- TRUE
+  lock
 }
 
 # Acquire one lock with a bounded wait.
 #
 # Returns a lock handle on success and NULL when the wait expires, so a caller
 # can tell "acquired" from "busy" without catching a condition. The wait is
-# bounded by `timeout` measured on the injectable clock; a stale artifact is
-# reclaimed at most once per call. The lock folder is checked after the first
-# failure, and again whenever the create failed although nobody holds the lock:
-# where no lock can be created at all, an error says why.
+# bounded by `timeout`, measured on the injectable clock and by the time spent
+# asleep, because a clock that is set back meanwhile would stretch the wait. A
+# stale artifact is reclaimed at most once per call, and one that is still there
+# at the end is an error. The lock folder is checked after the first failure,
+# and again whenever the create failed although nobody holds the lock: where no
+# lock can be created at all, an error says why.
 psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
   psl_lock_guard_order(name)
-  dir.create(psl_lock_dir(), recursive = TRUE, showWarnings = FALSE)
+  psl_dir_create_problem(psl_lock_dir())
   path <- psl_lock_path(name)
   deadline <- as.numeric(psl_now()) + as.numeric(timeout)
   reclaimed <- FALSE
+  slept <- 0
   repeat {
     lock <- psl_lock_try_take(name, path)
     if (!is.null(lock)) {
@@ -428,10 +539,12 @@ psl_lock_acquire <- function(name, timeout = psl_lock_timeout()) {
         next
       }
     }
-    if (as.numeric(psl_now()) >= deadline) {
+    if (as.numeric(psl_now()) >= deadline || slept >= timeout) {
+      psl_lock_refuse_stuck(path)
       return(NULL)
     }
     psl_lock_sleep(psl_lock_retry_interval())
+    slept <- slept + psl_lock_retry_interval()
   }
 }
 

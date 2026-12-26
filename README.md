@@ -57,6 +57,9 @@ install.packages(
 )
 ```
 
+Queries need nothing else. To download a newer list with `psl_refresh()`, also
+install the curl package: `install.packages("curl")`.
+
 `pslr` depends on [`punycoder`](https://cran.r-project.org/package=punycoder),
 which is installed automatically from CRAN.
 

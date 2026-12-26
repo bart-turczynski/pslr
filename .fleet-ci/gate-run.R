@@ -15,11 +15,14 @@
 #            destination rule and check_pkgdown()
 #   full     the full tier: locales, the dependency install from
 #            /out/pkg.lock into a private run library, the docs tier, the
-#            cheap gates, one R CMD check through fleet_check(), and, as
+#            cheap gates, the base_gates (which compare with the merge base's
+#            tree at /base), one R CMD check through fleet_check(), and, as
 #            t2-locale: one more check per `locale_legs` entry (default C
-#            when there are locale assertions) under LC_ALL=<leg>, the
+#            when there are locale assertions or gate_locale_tests) under LC_ALL=<leg>, the
 #            locale assertions against it; a leg in the main check's own
-#            locale reuses that check. The check and the legs run only
+#            locale reuses that check, and with `gate_locale_tests` the C leg
+#            runs only the test files it names, against the main check's
+#            installed copy. The check and the legs run only
 #            when every docs and cheap gate passed; otherwise they are
 #            skipped, and status.json's `skipped` says so (what, and after
 #            which failed gates).
@@ -42,6 +45,7 @@ if (!exists("fleet_check")) {
 
 src <- "/src"
 out <- "/out"
+base <- "/base"
 cfg <- jsonlite::read_json(file.path(out, "config.json"), simplifyVector = TRUE)
 status <- list(step = step, gates = list(), check = NULL)
 started <- Sys.time()
@@ -53,10 +57,12 @@ save_status <- function() {
   jsonlite::write_json(status, file.path(out, "status.json"), auto_unbox = TRUE, null = "null", pretty = TRUE)
 }
 
-# A gate command: sh -c in the export, with the tooling library reachable
+# A gate command: sh -c in the export (or in dir), with the tooling library reachable
 # through R's profile the way the fleet-tools wrapper gives it, and run_lib
 # (when there is one) on R_LIBS. Records name, exit status and seconds.
-run_gate <- function(kind, cmd, run_lib = NULL, extra = character()) {
+run_gate <- function(kind, cmd, run_lib = NULL, extra = character(), dir = getwd()) {
+  back <- setwd(dir)
+  on.exit(setwd(back))
   say(kind, ": ", cmd, if (length(extra)) paste0(" (", paste(extra, collapse = " "), ")"))
   t0 <- Sys.time()
   env <- c(
@@ -491,6 +497,12 @@ status$install_seconds <- round(as.numeric(difftime(Sys.time(), install_start, u
 Sys.unsetenv("R_PKG_CACHE_DIR")
 invisible(file.create(file.path(out, "installed")))
 say("dependencies installed into the private run library ", run_lib)
+# What base_gates run in: the pushed tree as it came. The docs and cheap gates
+# may write into src, as a roxygen2 run does that compiles the package there.
+pushed <- file.path(tempdir(), "pushed")
+if (length(cfg$base_gates) && system2("cp", c("-a", shQuote(src), shQuote(pushed))) != 0L) {
+  stop("base_gates: could not copy the pushed tree", call. = FALSE)
+}
 # The docs and cheap phase: every gate in it runs, whatever the others report.
 phase_start <- length(status$gates)
 punycoder_gate(run_lib, cfg$variant)
@@ -502,10 +514,23 @@ if (any(file.exists(pkgdown_cfgs))) {
 }
 for (cmd in cfg$cheap_gates) run_gate("cheap", cmd, run_lib)
 
+# base_gates: commands that compare the pushed tree with the merge base's.
+# bin/gate puts that tree and the messages of the commits since here; there
+# is no git history. A missing base is a failure and never a skip.
+# What such a command writes to FLEET_GATE_ARTIFACTS outlives the run (bin/gate's keep_artifacts()).
+base_env <- c(paste0("FLEET_GATE_BASE_TREE=", base, "/tree"), paste0("FLEET_GATE_BASE_MESSAGES=", base, "/messages"),
+              paste0("FLEET_GATE_ARTIFACTS=", out, "/artifacts"))
+if (length(cfg$base_gates) && !(dir.exists(file.path(base, "tree")) && file.exists(file.path(base, "messages")))) {
+  stop("base_gates: the merge base is not at ", base, call. = FALSE)
+}
+
 legs <- unlist(cfg$locale_legs)
 # Without `locale_legs` the assertions run where t2-locale runs them: one
-# LC_ALL=C leg with its own check, never against the main C.UTF-8 check.
+# LC_ALL=C leg with its own check, never against the main C.UTF-8 check
+# (with gate_locale_tests: against that check's .Rcheck, still under C).
 if (!length(legs) && length(cfg$locale_assertions)) legs <- "C"
+# So does gate_locale_tests, which names the test files of that leg.
+if (!length(legs) && length(cfg$gate_locale_tests)) legs <- "C"
 
 # When any docs or cheap gate failed, R CMD check and the locale legs are
 # skipped: the push is refused anyway, and they are the slow part. status.json
@@ -515,13 +540,18 @@ phase <- status$gates[seq_along(status$gates) > phase_start]
 failed <- vapply(Filter(function(g) g$exit != 0L, phase),
                  function(g) paste0(g$kind, ": ", g$cmd), character(1))
 if (length(failed)) {
-  what <- c("R CMD check", if (length(legs)) paste0("locale legs ", paste(legs, collapse = ", ")))
+  what <- c(if (length(cfg$base_gates)) "base gates", "R CMD check",
+            if (length(legs)) paste0("locale legs ", paste(legs, collapse = ", ")))
   status$skipped <- list(after = I(failed), what = I(what))
   say(paste(what, collapse = " and "), " skipped: a docs or cheap gate failed (",
       paste(failed, collapse = "; "), ")")
   save_status()
   quit(status = 0L)
 }
+
+# A failed one does not skip the check: a difference from the base is a question, not a broken tree.
+if (length(cfg$base_gates)) dir.create(file.path(out, "artifacts"))
+for (cmd in cfg$base_gates) run_gate("base", cmd, run_lib, base_env, pushed)
 
 manual <- isTRUE(cfg$manual)
 check_dir <- file.path(out, "check")
@@ -557,6 +587,120 @@ if (inherits(res, "error")) {
 }
 status$check <- check
 
+# The child process of locale_tests(): the named FILES of testthat/ (in the
+# working directory) against the installed PKG, as test_check() runs them, but
+# without tests/testthat.R, which may choose a locale of its own (rurl's does).
+# One record per file that started: how many tests it began, every expectation
+# by type, whether it ran to its end, and every LC_CTYPE seen at its start, at
+# the start of each test and at its end, so a helper or a test that switches
+# the locale shows (an LC_ALL changed for child processes too). A file ran to
+# its end when it reached the line locale_tests() added there: a return()
+# outside any function stops a file, and testthat reports nothing. Counted
+# here, not from test_dir()'s value: that leaves out a skip() outside
+# test_that(), which ends the file there.
+locale_tests_child <- function(pkg, files) {
+  options(cli.hyperlink = FALSE)
+  session <- Sys.getlocale("LC_CTYPE")
+  utf8 <- isTRUE(l10n_info()[["UTF-8"]])
+  seen <- list()
+  now <- "(before the first file)"
+  note <- function() {
+    if (is.null(seen[[now]])) {
+      seen[[now]] <<- list(tests = 0L, in_c = 0L, new = 0L,
+                           n = c(success = 0L, failure = 0L, error = 0L, warning = 0L, skip = 0L),
+                           skips = character(), ended = FALSE, ctypes = character())
+    }
+    env <- Sys.getenv("LC_ALL")
+    seen[[now]]$ctypes <<- union(seen[[now]]$ctypes, c(Sys.getlocale("LC_CTYPE"), if (env != "C") paste0("LC_ALL=", env)))
+  }
+  options(fleet.locale_tests_end = function(file) if (!is.null(seen[[file]])) seen[[file]]$ended <<- TRUE)
+  watch <- R6::R6Class("LocaleWatch", inherit = testthat::Reporter, public = list(
+    start_file = function(name) {
+      now <<- name
+      note()
+    },
+    start_test = function(context, test) {
+      note()
+      seen[[now]]$tests <<- seen[[now]]$tests + 1L
+    },
+    add_result = function(context, test, result) {
+      if (is.null(seen[[now]])) note()
+      type <- sub("^expectation_", "", grep("^expectation_", class(result), value = TRUE)[[1L]])
+      seen[[now]]$n[[type]] <<- seen[[now]]$n[[type]] + 1L
+      if (type == "success" && Sys.getlocale("LC_CTYPE") == "C") seen[[now]]$in_c <<- seen[[now]]$in_c + 1L
+      # What testthat says when it had nothing to compare with, and passes.
+      if (type == "warning" && grepl("^(Adding new (file )?snapshot|Creating reference|No recorded hash)", conditionMessage(result))) {
+        seen[[now]]$new <<- seen[[now]]$new + 1L
+      }
+      if (type == "skip") {
+        # Up to its first line break, as testthat's summary prints it, which
+        # is what allowed_skips is compared with after the main check.
+        why <- sub("^Reason: ", "", enc2utf8(conditionMessage(result)))
+        why <- sub(":?\n(\n|.)*$", "", why)
+        seen[[now]]$skips <<- c(seen[[now]]$skips, trimws(gsub("\\s+", " ", why)))
+      }
+    },
+    end_file = function() note()
+  ))
+  stems <- gsub("([^A-Za-z0-9_-])", "\\\\\\1", sub("[.][Rr]$", "", sub("^test[-_]", "", files)))
+  testthat::test_dir(
+    "testthat", package = pkg, load_package = "installed",
+    filter = paste0("^(", paste(stems, collapse = "|"), ")$"),
+    reporter = testthat::MultiReporter$new(reporters = list(testthat::CheckReporter$new(), watch$new())),
+    stop_on_failure = FALSE, stop_on_warning = FALSE
+  )
+  per_file <- function(f) {
+    rec <- seen[[f]]
+    list(
+      file = f, tests = rec$tests, passed = rec$n[["success"]], passed_in_c = rec$in_c,
+      new_snapshots = rec$new, failed = rec$n[["failure"]],
+      errors = rec$n[["error"]], warnings = rec$n[["warning"]], skipped = rec$n[["skip"]],
+      skips = I(rec$skips), ended = rec$ended, ctypes = I(rec$ctypes)
+    )
+  }
+  list(session = session, utf8 = utf8, files = lapply(names(seen), per_file))
+}
+
+# The C leg of a package with gate_locale_tests: the named test files (PATHS)
+# under LC_ALL=LEG, against the copy of the package the main check installed in
+# RCHECK, from a fresh copy of the tests in the tarball that check unpacked.
+# The process sees what R CMD check's test run sees: that copy, the run
+# library and the image's R libraries, not the tooling library. Returns the
+# child's record, and stops when there is none: a child that quits with status
+# 0 halfway leaves none, and callr then returns NULL. bin/gate's
+# verify_locale_tests() judges the record against .fleet-ci.yml.
+locale_tests <- function(leg, paths, rcheck, run_lib) {
+  if (length(rcheck) != 1L) stop("the main check left no single .Rcheck directory")
+  pkg <- sub("[.]Rcheck$", "", basename(rcheck))
+  if (!file.exists(file.path(rcheck, pkg, "DESCRIPTION"))) stop("the main check installed no copy of ", pkg)
+  tests <- file.path(rcheck, "00_pkg_src", pkg, "tests")
+  if (!dir.exists(file.path(tests, "testthat"))) stop("the checked tarball holds no tests/testthat")
+  # Beside that check's own tests/, so ../../<pkg> means the same to a test.
+  dir <- file.path(rcheck, paste0("tests-", leg))
+  dir.create(dir)
+  if (!all(file.copy(list.files(tests, full.names = TRUE), dir, recursive = TRUE))) stop("could not copy the tests to ", dir)
+  for (f in file.path(dir, "testthat", basename(paths))) {
+    # Another process that runs the file has no such option, and needs none.
+    if (file.exists(f)) {
+      cat("\nbase::getOption(\"fleet.locale_tests_end\", base::invisible)(\"", basename(f), "\")\n",
+          sep = "", file = f, append = TRUE)
+    }
+  }
+  res <- callr::r(
+    locale_tests_child, list(pkg = pkg, files = basename(paths)),
+    libpath = c(rcheck, run_lib), wd = dir,
+    system_profile = FALSE, user_profile = FALSE, show = TRUE,
+    env = c(
+      callr::rcmd_safe_env(), R_PROFILE_USER = "/dev/null", R_ENVIRON_USER = "/dev/null",
+      R_LIBS = paste(c(rcheck, run_lib), collapse = .Platform$path.sep), # for an R process a test starts
+      R_LIBS_SITE = "NULL", R_LIBS_USER = "NULL", LC_ALL = leg,
+      "_R_CHECK_PACKAGE_NAME_" = pkg, TESTTHAT_IS_CHECKING = "true", TESTTHAT_PARALLEL = "FALSE"
+    )
+  )
+  if (!is.list(res) || is.null(res$files)) stop("the test process ended before its tests did")
+  res
+}
+
 if (length(legs)) {
   # As t2-locale does: one check per leg under LC_ALL=<leg>, into its own
   # directory, then every locale assertion against that leg's .Rcheck, with
@@ -574,6 +718,14 @@ if (length(legs)) {
       leg_dir <- check_dir
       rec <- check[intersect(c("error", "exit", "errors", "warnings"), names(check))]
       rec$reused <- TRUE
+    } else if (identical(leg, "C") && length(cfg$gate_locale_tests)) {
+      say("locale leg LC_ALL=C: only the test files gate_locale_tests names (",
+          paste(basename(cfg$gate_locale_tests), collapse = ", "), "), against the main check's installed copy")
+      leg_dir <- check_dir
+      rec <- tryCatch(
+        locale_tests(leg, cfg$gate_locale_tests, Sys.glob(file.path(check_dir, "*.Rcheck")), run_lib),
+        error = function(e) list(error = conditionMessage(e))
+      )
     } else {
       say("locale leg LC_ALL=", leg)
       leg_dir <- file.path(out, "legs", leg)

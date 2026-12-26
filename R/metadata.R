@@ -10,8 +10,7 @@
 # Derive the one-row `psl_version()` data.frame from a snapshot-metadata list,
 # in the documented column order and types. Column order and per-field type come
 # from the shared `psl_meta_fields` schema (R/matcher.R), so this never
-# re-spells the field list. Shared by psl_version() and the psl_refresh() return
-# value (PRD s7.4).
+# re-spells the field list (PRD s7.4).
 as_psl_version_df <- function(meta) {
   cols <- Map(
     function(field, type) {
@@ -24,7 +23,7 @@ as_psl_version_df <- function(meta) {
   data.frame(cols, stringsAsFactors = FALSE, row.names = NULL)
 }
 
-# Backwards-compatible alias used by psl_version() and R/refresh.R.
+# Backwards-compatible alias used by psl_version().
 psl_version_df <- function(meta) {
   as_psl_version_df(meta)
 }
@@ -34,8 +33,8 @@ psl_version_df <- function(meta) {
 #' Returns a one-row [data.frame] describing the list currently active in this R
 #' session: its source-snapshot provenance and the normalization identifiers
 #' actually used to index the active matcher. Reproducing a query result
-#' requires both the active-list identity and these normalization identifiers
-#' (PRD s10), so a reproducibility-sensitive workflow should record this row.
+#' requires both the active-list identity and these normalization identifiers,
+#' so a reproducibility-sensitive workflow should record this row.
 #'
 #' @details
 #' The columns, in order, are:
@@ -47,8 +46,10 @@ psl_version_df <- function(meta) {
 #'   \item{`path`}{File path of a `"cache"` or `"path"` source; `NA` otherwise.}
 #'   \item{`retrieved_at`}{When these exact bytes were first downloaded, or
 #'     `NA`. A later check that finds the same list does not change it.}
-#'   \item{`list_date`}{Upstream list date, or `NA` when unknown.}
-#'   \item{`commit`}{Upstream commit SHA, or `NA` when unknown.}
+#'   \item{`list_date`}{Upstream date of the bundled list; `NA` for a `"cache"`
+#'     or `"path"` source. [psl_status()] has the `content_date` of a download.}
+#'   \item{`commit`}{Upstream commit SHA of the bundled list; `NA` for a
+#'     `"cache"` or `"path"` source.}
 #'   \item{`size`}{Source byte size (integer).}
 #'   \item{`checksum`}{Source checksum, including its algorithm prefix
 #'     (e.g. `"sha256:..."`).}
@@ -63,8 +64,9 @@ psl_version_df <- function(meta) {
 #' Unavailable metadata is a typed `NA`, never omitted. The normalization
 #' identifiers describe the implementation used by the current session, whether
 #' the active list came from the bundled snapshot, the user cache, or a custom
-#' path; an in-memory compatibility rebuild (PRD s8.3) updates them without
-#' altering the shipped source identity or checksum.
+#' path. When the installed punycoder has another normalization profile than the
+#' one the list was indexed with, pslr rebuilds the index in memory; that
+#' updates them, but not the source identity or checksum.
 #'
 #' @return A one-row base [data.frame] with the columns described in Details.
 #' @seealso [psl_identity()], [psl_use()], [psl_refresh()], [psl_rules()]
@@ -78,9 +80,9 @@ psl_version <- function() {
 #' Checksum that identifies a Public Suffix List
 #'
 #' Returns the checksum of the list a query would use, as one string. It is the
-#' `checksum` column of [psl_version()], but costs microseconds instead of
-#' milliseconds, so a package that stores answers from pslr can ask before every
-#' lookup whether the list has changed.
+#' `checksum` column of [psl_version()], but once the list is loaded it costs
+#' microseconds instead of milliseconds, so a package that stores answers from
+#' pslr can ask before every lookup whether the list has changed.
 #'
 #' @param engine The `psl_engine` to identify. Defaults to the list active in
 #'   this session, which [psl_use()] and `psl_refresh(activate = TRUE)` switch.

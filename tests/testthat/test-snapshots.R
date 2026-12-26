@@ -448,3 +448,17 @@ test_that("print returns the inventory invisibly", {
   expect_output(returned <- print(snapshots), "psl_snapshots")
   expect_identical(returned, snapshots)
 })
+
+test_that("an inventory with an NA row prints as a data frame (#39)", {
+  local_pslr_clean()
+  snapshots <- psl_snapshots()
+  expect_output(print(snapshots[c(1L, NA), ]), "NA")
+})
+
+test_that("a decimal comma does not disturb the printed sizes (#39)", {
+  local_pslr_clean()
+  plain <- format(psl_snapshots())
+  withr::local_options(OutDec = ",")
+  expect_no_warning(shown <- format(psl_snapshots()))
+  expect_identical(shown, plain)
+})

@@ -15,8 +15,7 @@
 #' # Every query is vectorized over a character vector of hostnames.
 #' suffix_extract(c("shop.example.com", "www.example.co.uk"))
 #'
-#' # Rule sections are selected explicitly, so a private registry only widens
-#' # the answer when you ask it to.
+#' # Private rules count by default. Use `section = "icann"` to leave them out.
 #' public_suffix("mysite.blogspot.com", section = "icann")
 #' public_suffix("mysite.blogspot.com", section = "private")
 #'

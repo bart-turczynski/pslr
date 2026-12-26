@@ -60,22 +60,22 @@ Sixteen exports (see `NAMESPACE`):
 
 | Function | Defined at | Purpose |
 |---|---|---|
-| `public_suffix()` | `R/query.R:253` | eTLD of each host; optional isolated engine |
-| `registrable_domain()` | `R/query.R:288` | eTLD+1 of each host; optional isolated engine |
-| `is_public_suffix()` | `R/query.R:327` | `TRUE` iff host equals its own public suffix |
-| `suffix_extract()` | `R/query.R:392` | data.frame splitting subdomain/domain/suffix |
-| `public_suffix_rule()` | `R/query.R:466` | data.frame of the prevailing rule per host |
-| `psl_engine()` | `R/matcher.R:203` | construct an isolated bundled/path engine |
-| `psl_use()` | `R/refresh.R:452` | switch default list (bundled/cache/path) |
-| `psl_refresh()` | `R/refresh.R:385` | conditional revalidate + validate + publish |
-| `psl_status()` | `R/status.R:632` | offline freshness claim for one snapshot |
-| `psl_reminder()` | `R/reminder.R:166` | opt-in offline attach-time reminder preference |
-| `psl_snapshots()` | `R/snapshots.R:427` | offline inventory of locally resolvable snapshots |
-| `psl_diff()` | `R/diff.R:387` | rules added, removed or changed between two local lists |
-| `psl_cache_prune()` | `R/prune.R:425` | remove unreferenced on-disk cache snapshots |
-| `psl_version()` | `R/metadata.R:74` | one-row data.frame: identity of the default list |
-| `psl_identity()` | `R/metadata.R:107` | checksum of one engine's list, cheap enough to ask on every call |
-| `psl_rules()` | `R/metadata.R:149` | data.frame of the default list's explicit rules |
+| `public_suffix()` | `R/query.R` | eTLD of each host; optional isolated engine |
+| `registrable_domain()` | `R/query.R` | eTLD+1 of each host; optional isolated engine |
+| `is_public_suffix()` | `R/query.R` | `TRUE` iff host equals its own public suffix |
+| `suffix_extract()` | `R/query.R` | data.frame splitting subdomain/domain/suffix |
+| `public_suffix_rule()` | `R/query.R` | data.frame of the prevailing rule per host |
+| `psl_engine()` | `R/matcher.R` | construct an isolated bundled/path engine |
+| `psl_use()` | `R/refresh.R` | switch default list (bundled/cache/path) |
+| `psl_refresh()` | `R/refresh.R` | conditional revalidate + validate + publish |
+| `psl_status()` | `R/status.R` | offline freshness claim for one snapshot |
+| `psl_reminder()` | `R/reminder.R` | opt-in offline attach-time reminder preference |
+| `psl_snapshots()` | `R/snapshots.R` | offline inventory of locally resolvable snapshots |
+| `psl_diff()` | `R/diff.R` | rules added, removed or changed between two local lists |
+| `psl_cache_prune()` | `R/prune.R` | remove unreferenced on-disk cache snapshots |
+| `psl_version()` | `R/metadata.R` | one-row data.frame: identity of the default list |
+| `psl_identity()` | `R/metadata.R` | checksum of one engine's list, cheap enough to ask on every call |
+| `psl_rules()` | `R/metadata.R` | data.frame of the default list's explicit rules |
 
 Shared query options (`section`, `output`, `unknown`, `invalid`) are documented
 in the PRD §6–7; their defaults and semantics are captured as decisions in
@@ -88,15 +88,15 @@ in the PRD §6–7; their defaults and semantics are captured as decisions in
 Thin vectorized wrappers; each resolves its engine and owns its `section` /
 `output` / `unknown` / `invalid` policy. Key internals:
 
-- `check_choice()` / `resolve_common_opts()` (`R/query.R:18`/`:36`) — scalar
+- `check_choice()` / `resolve_common_opts()` (`R/query.R`/`:36`) — scalar
   option validation shared by all query wrappers. `invalid` never suppresses
   these programming errors.
-- `psl_query_cols()` (`R/query.R:122`) — the shared per-element result builder:
+- `psl_query_cols()` (`R/query.R`) — the shared per-element result builder:
   canonicalize, resolve valid cores once, and apply `unknown = "na"` by erasing
   the implicit-default rule's derived fields. Returns a **bare list**, not a
   data.frame, to avoid ~0.1–0.2 ms of `data.frame()` construction per call; only
   the two frame-returning functions pay that cost, once, at the end.
-- `psl_slice_registrant()` (`R/query.R:358`) — slices the registrant label and
+- `psl_slice_registrant()` (`R/query.R`) — slices the registrant label and
   subdomain from the C++ byte offsets instead of per-row `strsplit()`.
 - Every wrapper passes one `psl_engine` explicitly. Its default expression
   resolves the process-wide engine selected by `psl_use()`; a caller can instead
@@ -108,13 +108,13 @@ Thin vectorized wrappers; each resolves its engine and owns its `section` /
 
 Turns a user `domain` vector into canonical lowercase ASCII hosts plus a status,
 delegating normalization/IDNA to `punycoder`. `psl_canonicalize(domain, invalid)`
-(`R/canonicalize.R:142`) returns equal-length `input`, `status`
+(`R/canonicalize.R`) returns equal-length `input`, `status`
 (`"ok"`/`"na"`/`"invalid"`), `host` (ASCII with terminal dot), `core` (ASCII, no
 dot), and `had_dot`. Notable helpers: `is_ipv4_literal()`
-(`R/canonicalize.R:30`, canonical dotted-decimal predicate that rejects leading
-zeros and >255), `psl_normalize_unique_hosts()` (`R/canonicalize.R:99`, dedups
+(`R/canonicalize.R`, canonical dotted-decimal predicate that rejects leading
+zeros and >255), `psl_normalize_unique_hosts()` (`R/canonicalize.R`, dedups
 before calling `punycoder` then re-expands via `match()`), and
-`trunc_for_msg()` (`R/canonicalize.R:12`, keeps error messages from echoing a
+`trunc_for_msg()` (`R/canonicalize.R`, keeps error messages from echoing a
 whole input vector). A non-character `domain` always aborts.
 
 ### `R/parser.R` — PSL-format parser
@@ -123,16 +123,17 @@ Turns PSL `.dat` text into a validated, canonicalized rule table. Structural
 parse + grammar validation + per-rule canonicalization only — no duplicate
 policy (that is `duplicates.R`), no size or network limits (those are
 `list-sources.R` and `refresh.R`).
-`parse_psl_lines()` (`R/parser.R:269`) → data.frame with `line, raw, section,
-kind, canonical_rule, canonical_key, labels`; `read_psl_file()`
-(`R/parser.R:346`) reads a UTF-8 file into it. Errors raise a structured
+`parse_psl_lines()` (`R/parser.R`) → data.frame with `line, raw, section,
+kind, canonical_rule, canonical_key, labels`; `parse_psl_bytes()` does the same
+for the bytes of a file, and `read_psl_file()` for a UTF-8 file. Errors raise a
+structured
 `pslr_parse_error` carrying the offending source line
-(`psl_parse_abort()`, `R/parser.R:44`). The structural markers `*` and `!` are
+(`psl_parse_abort()`, `R/parser.R`). The structural markers `*` and `!` are
 parsed as structure and **never** passed to the normalizer.
 
 ### `R/duplicates.R` — duplicate / conflict policy
 
-`apply_duplicate_policy(rules, mode)` (`R/duplicates.R:27`) enforces policy on a
+`apply_duplicate_policy(rules, mode)` (`R/duplicates.R`) enforces policy on a
 parsed table. Conflicting rule kinds for the same `(section, canonical_key)` are
 fatal in every mode. Exact same-section duplicates are fatal under `"strict"`
 (the maintainer build) but warn-once-and-dedup, keeping the first, under
@@ -146,18 +147,18 @@ C++-result → strings, and the cache-aware core resolver.
 
 - A `psl_snapshot` carries rules and provenance; a process-local `psl_engine`
   carries one snapshot, its compiled matcher, and its own result cache
-  (`R/matcher.R:99`, `:126`). `psl_engine()` constructs independent bundled or
+  (`R/matcher.R`). `psl_engine()` constructs independent bundled or
   path engines without changing the default.
 - Default session state lives in one env slot, `the_matcher$state`
-  (`R/matcher.R:16`). `psl_activate_snapshot()` (`R/matcher.R:144`) builds a
+  (`R/matcher.R`). `psl_activate_snapshot()` (`R/matcher.R`) builds a
   complete engine before one atomic assignment, so failure or interruption
   cannot expose a half-built matcher or cache.
-- `build_matcher()` (`R/matcher.R:25`) calls into C++ (`psl_build_matcher`).
+- `build_matcher()` (`R/matcher.R`) calls into C++ (`psl_build_matcher`).
 - `psl_match_structural()` / `psl_derive_strings()`
-  (`R/matcher.R:315`/`:335`) separate the compact C++ result from projected
+  (`R/matcher.R`/`:335`) separate the compact C++ result from projected
   user-facing strings, deriving requested string columns with vectorized
   `substr()` calls.
-- `psl_resolve_cores()` (`R/matcher.R:429`) is the cache-aware resolver: honors
+- `psl_resolve_cores()` (`R/matcher.R`) is the cache-aware resolver: honors
   the `pslr.cache = FALSE` escape hatch, dedups cores, uses keys of
   `section_code|host`, derives misses, stores them in that engine's cache, and
   maps back to per-input.
@@ -169,21 +170,20 @@ each cache belongs to exactly one engine and matcher. Because `unknown`,
 `output`, and terminal-dot restoration are applied *after* retrieval, they are
 deliberately **not** in the key — the cache can never change a result. The store
 is columnar: a key→index env plus six parallel integer vectors sharing the
-`psl_cache_cols` schema (`R/cache.R:56`). Strings are reconstructed from the
+`psl_cache_cols` schema (`R/cache.R`). Strings are reconstructed from the
 cached depths, offsets, and enum codes. Default bound is 200,000 entries
-(`R/cache.R:48`); eviction is a documented **full flush** when an ordinary
+(`R/cache.R`); eviction is a documented **full flush** when an ordinary
 store would exceed capacity. A batch larger than capacity is matched but not
 cached and leaves an existing warm set intact. Growth within the bound doubles
-via `length<-` for amortized O(1) (`psl_cache_grow()`, `R/cache.R:116`).
+via `length<-` for amortized O(1) (`psl_cache_grow()`, `R/cache.R`).
 
 ### `R/metadata.R` — active-list metadata
 
-`psl_version()` (`R/metadata.R:74`) renders the 12-column one-row identity
+`psl_version()` (`R/metadata.R`) renders the 12-column one-row identity
 data.frame (`source, url, path, retrieved_at, list_date, commit, size, checksum,
-normalizer, normalizer_version, normalization_profile, unicode_version`), shared
-with `psl_refresh()`. `psl_parse_list_date()` (`R/metadata.R:117`) is the shared
+normalizer, normalizer_version, normalization_profile, unicode_version`). `psl_parse_list_date()` (`R/metadata.R`) is the shared
 lenient timestamp reader (`NA` in / unparseable in → `NA` out) used by
-`psl_status()` and `psl_snapshots()`. `psl_rules()` (`R/metadata.R:149`) returns
+`psl_status()` and `psl_snapshots()`. `psl_rules()` (`R/metadata.R`) returns
 the default list's explicit rules (ICANN before PRIVATE, then source order; the
 implicit `*` is not included).
 
@@ -194,26 +194,27 @@ file. They read and build, and activate nothing, so `psl_diff()` and
 `psl_engine()` use the same ones as `psl_use()`.
 
 - `bundled_snapshot()` / `rebuild_bundled_rules()`
-  (`R/list-sources.R:71`/`:55`) implement the
+  (`R/list-sources.R`) implement the
   compatibility rebuild: if the shipped index's `normalization_profile` /
-  `unicode_version` differ from the runtime `punycoder`, re-parse
-  `inst/extdata/*.dat` in memory (lenient) before activating, preserving the
-  shipped source identity.
-- `psl_cached_list()` (`R/list-sources.R:128`) builds every cached list, both for
+  `unicode_version` differ from the runtime `punycoder`, normalize the names of
+  the shipped rules again, from their source text, before activating, preserving
+  the shipped source identity.
+- `psl_cached_list()` (`R/list-sources.R`) builds every cached list, both for
   `psl_use("cache")` and for `psl_refresh(activate = TRUE)`, so its metadata
   does not depend on how it was activated.
-- `psl_load_source()` (`R/list-sources.R:17`) reads, checks and parses a list. A
+- `psl_load_source()` (`R/list-sources.R`) reads a list file once, checks and
+  parses those bytes, and returns the rules with the checksum and the size. A
   refresh parses a download once, when it accepts it.
 
 ### `R/refresh.R` — refresh and activation
 
 The only network access in the package, and only on an explicit `psl_refresh()`.
 
-- `psl_refresh(url, ..., activate, force)` (`R/refresh.R:385`) resolves the
+- `psl_refresh(url, ..., activate, force)` (`R/refresh.R`) resolves the
   URL policy, takes the source lock, runs the state machine, publishes, and
   optionally activates. `...` sits before the two flags so both are named-only.
 - **Transport seam**: `R/http-transport.R` owns the `curl` request, the
-  `pslr/<version>` user agent, timeouts, the 16 MiB decoded-body ceiling, and
+  `pslr/<version>` user agent, timeouts, the 16 MiB size ceiling, and
   header sanitization. It is injected via `getOption("pslr.transport")` — the
   test seam that keeps CI off publicsuffix.org.
 - **Append-only publication**: `R/publication.R` writes snapshot bytes and their
@@ -224,7 +225,7 @@ The only network access in the package, and only on an explicit `psl_refresh()`.
 - Config seams via options: `pslr.max_bytes` (default 16 MiB), `pslr.cache_dir`
   (default `tools::R_user_dir("pslr", "cache")`), `pslr.config_dir`,
   `pslr.transport`.
-- `psl_use(source, path)` (`R/refresh.R:452`) switches the default engine to
+- `psl_use(source, path)` (`R/refresh.R`) switches the default engine to
   bundled / cache / a custom path, validating before it changes any session
   state. Independent engines are unaffected.
 
@@ -239,7 +240,7 @@ validated `200` or a usable `304` can establish remote freshness.
 | Module | Owns |
 |---|---|
 | `R/freshness-schema.R` | versioned snapshot / source-state / selection / preference records |
-| `R/generation-store.R` | append-only generation streams; readers take the greatest valid generation |
+| `R/generation-store.R` | append-only generation streams; readers take the greatest valid generation, and say when a newer one is damaged |
 | `R/locking.R` | advisory source and publish locks, bounded wait; order is source → publish |
 | `R/url-policy.R` | HTTPS-only absolute URLs, normalization to source identity, redirect scoping |
 | `R/validator-policy.R` | `ETag` / `Last-Modified` selection, sanitization, and rotation |
@@ -279,7 +280,7 @@ generation gets its name by a hard link, which fails when another session took
 the number meanwhile (`psl_store_claim()`).
 
 Naming footgun worth remembering: `psl_cache_prune()` deletes snapshot files
-from the *disk* cache, while the internal `psl_cache_clear()` (`R/cache.R:96`)
+from the *disk* cache, while the internal `psl_cache_clear()` (`R/cache.R`)
 only resets an engine's *in-memory match-result* cache and deletes nothing.
 They are unrelated subsystems that happen to share the word "cache".
 
@@ -293,7 +294,7 @@ sees only canonical lowercase ASCII hosts. (The trie replaced an equivalent
 hash-set matcher for ~2× faster direct matching with byte-identical output — see
 D18.)
 
-- `struct TrieNode` (`src/matcher.cpp:74`): `bool ends[2][3]` — indexed
+- `struct TrieNode` (`src/matcher.cpp`): `bool ends[2][3]` — indexed
   `[section][kind]` (ICANN/PRIVATE × normal/wildcard/exception) — flags whether a
   rule of that kind **ends** at this node's path, plus an
   `unordered_map<string, unique_ptr<TrieNode>> children` keyed by label. Rules
@@ -303,13 +304,13 @@ D18.)
   rule, the key as-is. `struct TrieMatcher` owns the root and cascade-frees the
   tree in its finalizer.
 - Entry points (`[[cpp11::register]]`): `psl_build_matcher()`
-  (`src/matcher.cpp:118`) validates its parallel-vector inputs (matching lengths,
+  (`src/matcher.cpp`) validates its parallel-vector inputs (matching lengths,
   in-range section, known kind), builds the trie via a `unique_ptr` released only
   after the external pointer and finalizer are registered, and returns the opaque
-  pointer; `psl_match()` (`src/matcher.cpp:176`) guards against a NULL pointer,
+  pointer; `psl_match()` (`src/matcher.cpp`) guards against a NULL pointer,
   then returns a named list of `ps_depth, kind, section, ps_start, rd_start,
   ps1_start`.
-- Algorithm (`src/matcher.cpp:203`): one descent from the root consumes the
+- Algorithm (`src/matcher.cpp`): one descent from the root consumes the
   host's labels right-to-left; at depth `d` the current node is the depth-`d`
   suffix, and a missing child ends the descent (no deeper rule can match).
   Exceptions take precedence over everything (longest wins; a matched exception's
@@ -369,7 +370,7 @@ edit them by hand; regenerate with `cpp11::cpp_register()` after changing a
   folder did not change), and `local_pslr_clean()` (isolates the cache and config dirs and resets active state per test);
   `helper-status.R` provides `expect_not_called_outdated()` (the printed status
   never phrases age as the list being out of date).
-- Coverage is 100%; the one unreachable spot is `src/matcher.cpp:97`, a closing
+- Coverage is 100%; the one unreachable spot is `src/matcher.cpp`, a closing
   brace to which gcov attributes an epilogue basic block no test can reach —
   excluded with `// # nocov` rather than chased.
 

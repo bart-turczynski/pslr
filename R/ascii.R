@@ -42,13 +42,16 @@ psl_ascii_lower_one <- function(s) {
 # at or above 0x80 written as `<xx>`. The bytes are read as Latin-1, where each
 # one is a character, so the result is the same whatever the session's
 # encoding. Header bytes come from the server, and trimws() and the regex
-# functions fail on such input under a UTF-8 ctype. Valid UTF-8 and NA pass
-# through unchanged. psl_curl_reason() writes bytes in the same `<xx>`
-# notation but escapes valid non-ASCII UTF-8 too, which suits a message that
-# is only matched against ASCII keywords and never kept (PSLR-mlnfdltl).
+# functions fail on such input under a UTF-8 ctype. Valid UTF-8 and NA keep
+# their bytes, and unmarked UTF-8 gets its mark, because the same functions
+# fail on it under an EUC-JP ctype. psl_curl_reason() writes bytes in the same
+# `<xx>` notation but escapes valid non-ASCII UTF-8 too, which suits a message
+# that is only matched against ASCII keywords and never kept (PSLR-mlnfdltl).
 psl_escape_invalid_utf8 <- function(x) {
   bad <- !is.na(x) & !validUTF8(x)
   x[bad] <- iconv(x[bad], from = "latin1", to = "ASCII", sub = "byte")
+  unmarked <- Encoding(x) == "unknown"
+  Encoding(x[unmarked]) <- "UTF-8"
   x
 }
 
@@ -94,8 +97,9 @@ psl_native_to_utf8 <- function(x) {
 #
 # R reads text marked Latin-1 as Windows-1252, where five bytes have no
 # character. Unmarked text is valid when it is UTF-8 or, in a session of
-# another encoding, valid in that one. nchar() is `NA` for text that a
-# multibyte session cannot read, whatever the R version.
+# another encoding, valid in that one. Only text in the session's encoding is
+# also checked with nchar(), which is `NA` for most of what a multibyte session
+# cannot read: an EUC-JP session cannot read unmarked UTF-8 either.
 psl_readable_text <- function(x) {
   bytes <- Encoding(x) == "bytes"
   Encoding(x[bytes]) <- "UTF-8"
@@ -109,7 +113,7 @@ psl_readable_text <- function(x) {
     logical(1)
   )
   native <- !valid & encoding == "unknown"
-  valid <- (valid | native) & !is.na(nchar(x, allowNA = TRUE))
+  valid[native] <- !is.na(nchar(x[native], allowNA = TRUE))
   x[native] <- psl_native_to_utf8(x[native])
   Encoding(x[!latin1]) <- "UTF-8"
   x[!valid] <- NA_character_

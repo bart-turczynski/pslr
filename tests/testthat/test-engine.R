@@ -118,3 +118,35 @@ test_that("print methods summarize without dumping internals", {
   capture.output(res <- withVisible(print(e)))
   expect_false(res$visible)
 })
+
+test_that("an engine from another process stops at every query (#39)", {
+  engine <- psl_engine("bundled")
+  registrable_domain("seen.example.com", engine = engine)
+  path <- withr::local_tempfile()
+  saveRDS(engine, path)
+  restored <- readRDS(path)
+  for (host in list(
+    "seen.example.com",
+    "new.example.com",
+    "a..b",
+    character()
+  )) {
+    expect_error(
+      registrable_domain(host, engine = restored),
+      "Build it again there with psl_engine()",
+      fixed = TRUE
+    )
+  }
+  expect_identical(psl_identity(restored), psl_identity(engine))
+})
+
+test_that("psl_version() names the punycoder that is loaded (#39)", {
+  local_mocked_bindings(
+    packageVersion = \(...) stop("asked the library"),
+    .package = "utils"
+  )
+  expect_identical(
+    runtime_normalizer_meta()$normalizer_version,
+    unname(getNamespaceVersion("punycoder"))
+  )
+})

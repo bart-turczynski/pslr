@@ -13,7 +13,9 @@
 # Validate, parse, and index a PSL source file under the runtime normalizer.
 # Enforces the size ceiling, applies the lenient runtime duplicate policy (warn
 # and deduplicate exact same-section duplicates; conflicting kinds are fatal),
-# and requires both official sections (PRD s7.4, s8.1). Returns the rule table.
+# and requires both official sections (PRD s7.4, s8.1). Returns the rule table
+# with the checksum and size of the bytes it was parsed from. The file is read
+# once, so all three describe one list even when the file is replaced meanwhile.
 psl_load_source <- function(path, what = "list") {
   size <- file.size(path)
   if (is.na(size)) {
@@ -34,38 +36,62 @@ psl_load_source <- function(path, what = "list") {
       call. = FALSE
     )
   }
-  rules <- apply_duplicate_policy(read_psl_file(path), mode = "lenient")
-  have <- unique(rules$section)
-  if (!all(c("icann", "private") %in% have)) {
+  # Counted again while reading, because a file can hold more than its size
+  # says, such as one that is still being written.
+  bytes <- psl_read_bytes(path, max_bytes)
+  if (length(bytes) > max_bytes) {
+    stop(
+      sprintf("%s source is over the %.0f-byte maximum.", what, max_bytes),
+      call. = FALSE
+    )
+  }
+  rules <- apply_duplicate_policy(parse_psl_bytes(bytes), mode = "lenient")
+  if (!all(c("icann", "private") %in% rules$section)) {
     stop(
       sprintf(
-        "%s needs both an ICANN and a PRIVATE section (official markers).",
+        paste(
+          "%s needs an ICANN and a PRIVATE section (official markers), each",
+          "with at least one rule."
+        ),
         what
       ),
       call. = FALSE
     )
   }
-  rules
+  list(
+    rules = rules,
+    checksum = psl_bytes_checksum(bytes),
+    size = length(bytes)
+  )
 }
 
 # ---------------------------------------------------------------------------
 # The bundled list
 # ---------------------------------------------------------------------------
 
-# Re-parse the bundled `.dat` source under the runtime normalizer. Used when the
-# shipped generated index was canonicalized under a different normalization
-# profile or Unicode version than the runtime normalizer (PRD s8.3).
-rebuild_bundled_rules <- function() {
-  path <- system.file("extdata", "public_suffix_list.dat", package = "pslr")
-  if (!nzchar(path)) {
-    return(pslr_bundled$rules)
+# The bundled rules under the runtime normalizer. Used when the shipped index
+# was canonicalized under a different normalization profile or Unicode version
+# (PRD s8.3). The table holds the source text of every rule, and its grammar,
+# sections and markers don't depend on the normalizer, so only the names are
+# normalized again, all in one call. Parsing the `.dat` file gives the same
+# table in over a second, and every session would pay that.
+rebuild_bundled_rules <- function(rules = pslr_bundled$rules) {
+  key <- psl_normalize_host(psl_strip_marker(rules$raw, rules$kind))
+  if (anyNA(key)) {
+    bad <- which(is.na(key))[1L]
+    psl_abort_uncanonical(rules$raw[bad], rules$line[bad])
   }
-  apply_duplicate_policy(read_psl_file(path), mode = "lenient")
+  rules$canonical_rule <- psl_add_marker(key, rules$kind)
+  rules$canonical_key <- key
+  rules$labels <- lengths(strsplit(key, ".", fixed = TRUE)) +
+    (rules$kind == "wildcard")
+  psl_check_exception_depth(rules$kind, rules$labels, rules$line)
+  apply_duplicate_policy(rules, mode = "lenient")
 }
 
 # Build the bundled snapshot descriptor. Compares the shipped index's
 # normalization profile and Unicode version against the runtime normalizer; on
-# any mismatch it rebuilds the index in memory from the bundled source so an
+# any mismatch it rebuilds the index in memory from the rules' source text so an
 # index canonicalized under one profile is never combined with hosts
 # canonicalized under another (PRD s8.3). The shipped source identity (checksum,
 # commit, size) is preserved; only the normalizer identifiers reflect runtime.
@@ -97,11 +123,17 @@ bundled_snapshot <- function() {
 # The cached list
 # ---------------------------------------------------------------------------
 
+# A bare psl_refresh() asks the official address and then selects that list, so
+# as a repair it would replace a list from another address without a word.
+psl_own_address_hint <-
+  "If your list comes from another address, give psl_refresh() that address."
+
 # Refuse a cache that cannot be trusted, naming the specific fault and the call
 # that repairs it.
 psl_cache_corrupt <- function(detail, repair = "psl_refresh(force = TRUE)") {
   stop(
-    sprintf("PSL cache is corrupt: %s. Run %s.", detail, repair),
+    sprintf("PSL cache is corrupt: %s. Run %s. ", detail, repair),
+    psl_own_address_hint,
     call. = FALSE
   )
 }
@@ -155,12 +187,12 @@ psl_stored_list <- function(checksum, request_url) {
   if (is.null(descriptor)) {
     psl_cache_corrupt("snapshot metadata is unreadable")
   }
-  rules <- psl_load_source(path, "cache")
-  if (!psl_verify_checksum(path, checksum)) {
+  loaded <- psl_load_source(path, "cache")
+  if (!identical(loaded$checksum, checksum)) {
     psl_cache_corrupt("checksum mismatch")
   }
   psl_cached_list(
-    rules,
+    loaded$rules,
     checksum,
     size = descriptor$size,
     first_retrieved_at = descriptor$first_retrieved_at,
@@ -236,18 +268,19 @@ path_snapshot <- function(path) {
       call. = FALSE
     )
   }
+  path <- as.vector(path)
   if (!psl_file_exists(path)) {
     stop(
       sprintf("PSL source file not found: %s", psl_redact_path(path)),
       call. = FALSE
     )
   }
-  rules <- psl_load_source(path, "custom path list")
+  loaded <- psl_load_source(path, "custom path list")
   meta <- psl_meta(
     source = "path",
     path = normalizePath(path),
-    size = as.integer(file.size(path)),
-    checksum = psl_source_checksum(path)
+    size = loaded$size,
+    checksum = loaded$checksum
   )
-  new_psl_snapshot(rules, meta)
+  new_psl_snapshot(loaded$rules, meta)
 }

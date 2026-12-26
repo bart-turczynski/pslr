@@ -127,12 +127,32 @@ psl_canonical_result <- function(domain) {
   )
 }
 
+# How punycoder is asked, for hosts and rules alike, and for the profile that
+# names it. Both checks are off in the URL Standard as well: hosts such as
+# `r3---sn-abc.googlevideo.com` and `foo_bar.example.com` are in real use, and
+# DNS allows them (RFC 2181, 11). A fake `xn--` label is still refused.
+psl_normalizer_options <- list(check_hyphens = FALSE, use_std3 = FALSE)
+
+# The canonical form of each host, or `NA` for one that is invalid. Without
+# STD3 punycoder lets every ASCII character through, also one it mapped another
+# to, such as a slash from U+FF0F. Only the underscore is wanted.
+psl_normalize_host <- function(x) {
+  out <- do.call(punycoder::host_normalize, c(list(x), psl_normalizer_options))
+  # `\z`, because `$` also matches before a line feed at the end.
+  out[!grepl("^[a-z0-9_.-]+\\z", out, perl = TRUE)] <- NA_character_
+  out
+}
+
 psl_normalize_unique_hosts <- function(domain) {
   uniq <- unique(domain)
   idx <- match(domain, uniq)
+  normalized <- psl_normalize_host(uniq)
+  # Asked of the normalized text, because an address can also be written with
+  # full-width digits or an ideographic full stop. The WHATWG URL Standard looks
+  # for one after the same mapping.
   list(
-    normalized = punycoder::host_normalize(uniq)[idx],
-    ipv4 = is_ipv4_literal(uniq)[idx]
+    normalized = normalized[idx],
+    ipv4 = is_ipv4_literal(normalized)[idx]
   )
 }
 
@@ -177,7 +197,9 @@ psl_canonicalize <- function(domain, invalid = "na") {
   if (!is.character(domain)) {
     stop("`domain` must be a character vector.", call. = FALSE)
   }
-  domain <- psl_declare_utf8(domain)
+  # Without dimensions, names and class: a matrix would give a result with
+  # several `input` columns.
+  domain <- psl_declare_utf8(as.vector(domain))
   out <- psl_canonical_result(domain)
   if (length(domain) == 0L) {
     return(out)

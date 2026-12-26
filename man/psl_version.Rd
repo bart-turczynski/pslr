@@ -13,8 +13,8 @@ A one-row base \link{data.frame} with the columns described in Details.
 Returns a one-row \link{data.frame} describing the list currently active in this R
 session: its source-snapshot provenance and the normalization identifiers
 actually used to index the active matcher. Reproducing a query result
-requires both the active-list identity and these normalization identifiers
-(PRD s10), so a reproducibility-sensitive workflow should record this row.
+requires both the active-list identity and these normalization identifiers,
+so a reproducibility-sensitive workflow should record this row.
 }
 \details{
 The columns, in order, are:
@@ -26,8 +26,10 @@ for the bundled list; \code{NA} for a \code{"cache"} or \code{"path"} source.}
 \item{\code{path}}{File path of a \code{"cache"} or \code{"path"} source; \code{NA} otherwise.}
 \item{\code{retrieved_at}}{When these exact bytes were first downloaded, or
 \code{NA}. A later check that finds the same list does not change it.}
-\item{\code{list_date}}{Upstream list date, or \code{NA} when unknown.}
-\item{\code{commit}}{Upstream commit SHA, or \code{NA} when unknown.}
+\item{\code{list_date}}{Upstream date of the bundled list; \code{NA} for a \code{"cache"}
+or \code{"path"} source. \code{\link[=psl_status]{psl_status()}} has the \code{content_date} of a download.}
+\item{\code{commit}}{Upstream commit SHA of the bundled list; \code{NA} for a
+\code{"cache"} or \code{"path"} source.}
 \item{\code{size}}{Source byte size (integer).}
 \item{\code{checksum}}{Source checksum, including its algorithm prefix
 (e.g. \code{"sha256:..."}).}
@@ -42,8 +44,9 @@ profile identifier.}
 Unavailable metadata is a typed \code{NA}, never omitted. The normalization
 identifiers describe the implementation used by the current session, whether
 the active list came from the bundled snapshot, the user cache, or a custom
-path; an in-memory compatibility rebuild (PRD s8.3) updates them without
-altering the shipped source identity or checksum.
+path. When the installed punycoder has another normalization profile than the
+one the list was indexed with, pslr rebuilds the index in memory; that
+updates them, but not the source identity or checksum.
 }
 \examples{
 psl_version()

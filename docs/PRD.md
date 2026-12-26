@@ -135,7 +135,13 @@ The following are invalid host elements:
   ASCII decimal components, each written without leading zeros except `"0"`
   itself and having a numeric value from 0 through 255;
 - labels or total names that fail the canonical normalization/IDNA contract;
-- labels containing forbidden hostname characters.
+- labels containing forbidden hostname characters: after normalization, any
+  other than `a` to `z`, `0` to `9`, `-` and `_`.
+
+Hyphens at the start or end of a label or at its third and fourth place, and
+underscores, are valid, in hosts and in rules. DNS carries them (RFC 2181, 11;
+RFC 8552) and the WHATWG URL Standard accepts them. A label that starts with
+`xn--` and is no valid A-label stays invalid.
 
 `NA_character_` is missing, not invalid.
 
@@ -149,8 +155,8 @@ All query functions have `invalid = c("na", "error")`:
 Wrong argument types, non-scalar option arguments, and unknown option values
 always abort; `invalid` does not suppress programming errors.
 
-The IPv4 predicate applies to the entire input after removing one terminal root
-dot. Thus `"1.2.3.4"` and `"1.2.3.4."` are invalid address literals,
+The IPv4 predicate applies to the entire normalized input after removing one
+terminal root dot, so an address in full-width digits is one too. Thus `"1.2.3.4"` and `"1.2.3.4."` are invalid address literals,
 `"1.2.3.4.example"` is not an address literal, and `"999.1.1.1"` is not IPv4
 and therefore continues through ordinary hostname validation and PSL matching.
 
@@ -416,14 +422,16 @@ psl_cache_prune(keep = 1L)
   filename carries URL text;
 - makes no request at all while the last successful check is inside its courtesy
   window — at least 24 hours, respecting upstream download guidance, extended by
-  advertised server freshness up to a 30-day cap. `force = TRUE` bypasses that
+  advertised server freshness up to a 30-day cap. A check up to an hour early
+  goes out, so that a daily job never skips a day, and a last check in the
+  future opens no window. `force = TRUE` bypasses that
   local window only and still sends a validator when one is usable;
 - sends one conditional GET carrying `If-None-Match` (preferred) or
   `If-Modified-Since`, scoped to the exact URL that issued the validator, and
   makes an unconditional GET only when no validator is usable, a redirect
   invalidates validator scope, or local bytes require repair;
-- enforces a documented maximum decoded byte size, and downloads to a temporary
-  file in binary mode;
+- asks for the list without a content coding, enforces a documented maximum
+  byte size, and downloads to a temporary file in binary mode;
 - validates UTF-8, section markers, rule grammar, conflicting rules, and
   successful canonicalization of every rule before anything references the bytes;
 - warns once and deduplicates exact same-section duplicate rules after
@@ -441,7 +449,8 @@ psl_cache_prune(keep = 1L)
 - returns invisibly one `psl_refresh_result` whose `outcome` is exactly one of
   `skipped_recently` (0 requests, no body), `not_modified` (1 request, no body),
   `downloaded_unchanged` (1 request with body, checksum unchanged), or `updated`
-  (1 request with body, new checksum), and signals a classed error rooted at
+  (1 request with body, new checksum), where each redirect and the repair of a
+  damaged cached list add a request, and signals a classed error rooted at
   `pslr_refresh_error` for every operational failure, a list that cannot be
   saved included (`pslr_refresh_publication_error`);
 - replaces list bytes or a descriptor that are damaged, and never a descriptor
@@ -520,8 +529,8 @@ and the `keep` most recently first-retrieved snapshots beyond those. It also
 deletes the files pslr 1.1.1 and earlier left directly in the cache folder
 (`current.rds` and `psl-<hex>.dat`), but only when the selected cache snapshot
 verifies; `keep` does not apply to them. It runs
-under the publication lock, removes only complete bytes/descriptor pairs,
-collects nothing at all when any source or selection stream is unreadable, and
+under the publication lock, removes a snapshot's bytes and descriptor together,
+or the one that is left when the other is gone, collects nothing at all when any source or selection stream is unreadable, and
 never touches the reminder preference. It does not change the active engine or
 its in-memory result cache; the similarly named internal in-memory match-result
 cache is a different subsystem entirely.
@@ -600,8 +609,8 @@ because request URLs of custom sources may be private.
 
 `pslr` installs no scheduler, runs no daemon, and starts no background request.
 Periodic refreshing is the caller's choice of external scheduler invoking
-`pslr::psl_refresh()`; over-scheduling is harmless because the courtesy window
-is enforced inside the call.
+`pslr::psl_refresh()`. The courtesy window is enforced inside the call, so extra
+runs after a successful check make no request; after a failed one each run does.
 
 `psl_outdated()` is removed. Its Boolean answer conflated content age with
 knowledge of the remote endpoint, and it could not describe a refreshed snapshot
@@ -614,7 +623,8 @@ whose upstream content date is unknown. `psl_status()` replaces it, and
 
 The parser must:
 
-- read UTF-8 without locale-dependent conversion;
+- read UTF-8 without locale-dependent conversion, from the bytes of the file as
+  they are: a compressed file and one with more than 100,000 lines are refused;
 - ignore blank lines and full-line comments;
 - read rule content only up to the first whitespace, per the format spec;
 - recognize official ICANN and PRIVATE boundaries;
@@ -682,7 +692,7 @@ decision; consistency does not justify changing either package's public API.
   generated index correspond to that source.
 - Before activating a generated index, compare its normalization profile and
   Unicode version with the runtime normalizer. If either differs, rebuild the
-  index in memory from the corresponding validated source before activation;
+  index in memory from the source text of its rules before activation;
   never combine an index canonicalized under one profile with hosts
   canonicalized under another.
 - `psl_version()` reports the runtime normalizer identifiers actually used by
@@ -698,7 +708,7 @@ only for the bundled list, so normalization-profile mismatch and compatibility
 rebuild logic applies only to that generated bundled index.
 
 An in-memory compatibility rebuild may add a one-time cold activation cost
-because every rule must be canonicalized under the runtime normalizer. That cost
+because every rule name must be canonicalized under the runtime normalizer. That cost
 is outside the steady-state query threshold in section 11.4 and must be reported
 separately by the benchmark script.
 
@@ -744,7 +754,9 @@ layout is not by itself acceptance evidence.
   stream. `psl_refresh()` stops before any request with a
   `pslr_refresh_schema_error`, and every message about it says to update pslr.
 - A failed refresh never advances `checked_at`, `retrieved_at`, the source
-  checksum, or the selected cache generation.
+  checksum, or the selected cache generation, with one exception: when only the
+  last step fails, the selection, the validated list is already saved and the
+  source record names it. The next refresh then selects it.
 - Every reference a published selection or source-state generation adds is to a
   resolvable, verified snapshot (the record of a failed attempt repeats the
   reference before it); published generation files are never

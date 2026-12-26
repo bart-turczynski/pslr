@@ -15,9 +15,9 @@ A single string, \code{"sha256:<hex>"}.
 }
 \description{
 Returns the checksum of the list a query would use, as one string. It is the
-\code{checksum} column of \code{\link[=psl_version]{psl_version()}}, but costs microseconds instead of
-milliseconds, so a package that stores answers from pslr can ask before every
-lookup whether the list has changed.
+\code{checksum} column of \code{\link[=psl_version]{psl_version()}}, but once the list is loaded it costs
+microseconds instead of milliseconds, so a package that stores answers from
+pslr can ask before every lookup whether the list has changed.
 }
 \details{
 The value identifies the bytes of the list's source, and nothing else. It

@@ -69,9 +69,6 @@ psl_snapshot_verified <- function(checksum) {
 #   * `path` names validated bytes staged on disk, or `NA` when no body was
 #     accepted (a skip or a `304`), and `rules` is what they parsed to, or
 #     `NULL`;
-#   * `publish_snapshot` says whether those bytes still have to become a
-#     snapshot -- `FALSE` when the exact snapshot is already published and
-#     verifies, which is what makes `downloaded_unchanged` create nothing;
 #   * `publish_state` says whether a new source-state generation is due at all;
 #     a skip made no observation, so it changes no state;
 #   * `state` and `descriptor` are constructor field lists, ready to be handed
@@ -91,7 +88,6 @@ new_psl_refresh_plan <- function(
   checked_at = NA_character_,
   path = NA_character_,
   rules = NULL,
-  publish_snapshot = FALSE,
   publish_state = FALSE,
   select = TRUE,
   requests = 0L,
@@ -111,7 +107,6 @@ new_psl_refresh_plan <- function(
     checked_at = checked_at,
     path = path,
     rules = rules,
-    publish_snapshot = publish_snapshot,
     publish_state = publish_state,
     select = select,
     requests = as.integer(requests),
@@ -129,9 +124,9 @@ new_psl_refresh_plan <- function(
 # documented size ceiling, and parse as a complete PSL under the runtime
 # normalizer; anything else is a refusal BEFORE the bytes are referenced, and
 # the staged file is removed on the way out. Returns the parsed rules, so that
-# activating the list does not parse it again, and the checksum. That is taken
-# before the parse, and publication verifies the bytes against it, so the rules
-# in use and the list that is saved cannot be two different ones.
+# activating the list does not parse it again, and the checksum of the bytes
+# they were parsed from. Publication verifies the saved bytes against it, so
+# the rules in use and the list that is saved cannot be two different ones.
 psl_accept_body <- function(response, request_url) {
   path <- response$body_path
   usable <- is.character(path) &&
@@ -161,21 +156,36 @@ psl_accept_body <- function(response, request_url) {
       request_url = request_url
     ))
   }
-  accepted <- tryCatch(
-    list(
-      checksum = psl_source_checksum(path),
-      rules = psl_load_source(path, "downloaded list")
-    ),
-    error = \(cnd) NULL
+  # Warnings come after it, because under `options(warn = 2)` a duplicate rule
+  # would otherwise read as an invalid list.
+  psl_warn_after(
+    tryCatch(psl_load_source(path, "downloaded list"), error = function(cnd) {
+      psl_unlink(path)
+      stop(psl_refresh_validation_error(
+        paste(
+          "Refresh refused: the downloaded list is not a valid Public Suffix",
+          "List."
+        ),
+        request_url = request_url
+      ))
+    })
   )
-  if (is.null(accepted)) {
-    psl_unlink(path)
-    stop(psl_refresh_validation_error(
-      "Refresh refused: the downloaded list is not a valid Public Suffix List.",
-      request_url = request_url
-    ))
+}
+
+# The value of `expr`, with its warnings held back until it is there. So a
+# handler inside `expr` never takes a warning for the error it becomes under
+# `options(warn = 2)`.
+psl_warn_after <- function(expr) {
+  caught <- new.env(parent = emptyenv())
+  caught$warnings <- list()
+  value <- withCallingHandlers(expr, warning = function(cnd) {
+    caught$warnings[[length(caught$warnings) + 1L]] <- cnd
+    tryInvokeRestart("muffleWarning")
+  })
+  for (cnd in caught$warnings) {
+    warning(cnd)
   }
-  accepted
+  value
 }
 
 # ---------------------------------------------------------------------------
@@ -210,22 +220,11 @@ psl_plan_next_check_at <- function(response, now) {
   ))
 }
 
-# A freshness timestamp that never regresses: the later of what is already
-# published and what this call observed. Persisted times are fixed-width UTC
-# RFC 3339, so they order lexicographically. A clock that moved backwards --
-# an NTP correction, a wrong container clock -- must not publish a confirmation
-# older than one a source already carries; the observation is still real, so
-# the older, safer stamp stands rather than the attempt being refused.
-psl_advance_stamp <- function(previous, candidate) {
-  if (is.na(previous) || is.na(candidate)) {
-    return(candidate)
-  }
-  if (previous > candidate) previous else candidate
-}
-
 # Source-state fields for an outcome that observed the source. `retrieved_at`
 # is the caller's business: only accepted bytes advance it, so a `304` passes
-# the stored value straight through.
+# the stored value straight through. `checked_at` is always the time of this
+# check, also when a later one is stored: that one was written while the clock
+# was ahead, and kept, it would leave the source unusable until then (#32).
 psl_plan_state <- function(
   state,
   fetched,
@@ -244,14 +243,8 @@ psl_plan_state <- function(
     checksum = checksum,
     etag = validators$etag,
     last_modified = validators$last_modified,
-    retrieved_at = psl_advance_stamp(
-      psl_state_field(state, "retrieved_at"),
-      retrieved_at
-    ),
-    checked_at = psl_advance_stamp(
-      psl_state_field(state, "checked_at"),
-      stamp
-    ),
+    retrieved_at = retrieved_at,
+    checked_at = stamp,
     next_check_at = psl_plan_next_check_at(fetched$response, now),
     last_attempt_at = stamp,
     last_result = outcome
@@ -292,7 +285,8 @@ psl_refresh_skips <- function(state, now, force, verify) {
   allowed <- psl_check_allowed(
     psl_state_field(state, "next_check_at"),
     now,
-    force
+    force,
+    checked_at = psl_state_field(state, "checked_at")
   )
   if (allowed) {
     return(FALSE)
@@ -344,9 +338,8 @@ psl_not_modified_plan <- function(request_url, state, fetched, validator, now) {
 # A `200` whose bytes were accepted. The outcome is decided by SHA-256 alone:
 # equal to what the source already references is `downloaded_unchanged`,
 # anything else is `updated`. Whether a snapshot still has to be WRITTEN is a
-# separate question -- these exact bytes may already be published and verify,
-# in which case there is nothing to create, and that is also what makes a
-# repair download republish bytes whose local copy was corrupt.
+# separate question, which the publication answers: these exact bytes may
+# already be published and verify, and a corrupt local copy is replaced.
 psl_downloaded_plan <- function(
   request_url,
   state,
@@ -354,7 +347,6 @@ psl_downloaded_plan <- function(
   validator,
   now,
   ...,
-  verify,
   requests
 ) {
   psl_check_empty_dots(...)
@@ -386,7 +378,6 @@ psl_downloaded_plan <- function(
     checked_at = record$checked_at,
     path = path,
     rules = accepted$rules,
-    publish_snapshot = !isTRUE(verify(checksum)),
     publish_state = TRUE,
     requests = requests,
     state = record,
@@ -462,7 +453,6 @@ psl_refresh_transition <- function(
       fetched,
       validator,
       now,
-      verify = verify,
       requests = 1L
     ))
   }
@@ -476,7 +466,6 @@ psl_refresh_transition <- function(
     psl_repair_fetch(url, destfile, max_redirects),
     "none",
     now,
-    verify = verify,
     requests = 2L
   )
 }

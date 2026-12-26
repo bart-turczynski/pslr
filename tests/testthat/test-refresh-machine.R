@@ -81,7 +81,6 @@ test_that("a verified snapshot inside the courtesy window makes no request", {
   expect_equal(plan$checked_at, "2026-06-30T00:00:00Z")
   expect_equal(plan$checksum, state$checksum)
   expect_false(plan$publish_state)
-  expect_false(plan$publish_snapshot)
   expect_null(plan$state)
 })
 
@@ -227,7 +226,6 @@ test_that("a 304 over verified bytes advances only checked_at", {
   expect_equal(plan$state$retrieved_at, state$retrieved_at)
   expect_equal(plan$state$checked_at, "2026-07-01T00:00:00Z")
   expect_true(plan$publish_state)
-  expect_false(plan$publish_snapshot)
   expect_true(is.na(plan$path))
 })
 
@@ -315,7 +313,6 @@ test_that("repaired bytes are republished even when the checksum matches", {
   )
   expect_equal(request_count(transport), 2L)
   expect_equal(plan$outcome, "downloaded_unchanged")
-  expect_true(plan$publish_snapshot)
   expect_equal(plan$checksum, state$checksum)
 })
 
@@ -335,7 +332,6 @@ test_that("a repair download of different bytes is an update", {
   expect_equal(plan$outcome, "updated")
   expect_equal(plan$previous_checksum, state$checksum)
   expect_equal(plan$checksum, machine_checksum(machine_list("net")))
-  expect_true(plan$publish_snapshot)
 })
 
 test_that("a failed repair GET preserves every prior freshness field", {
@@ -405,7 +401,6 @@ test_that("a 200 with the same checksum creates no snapshot", {
   )
   expect_equal(request_count(transport), 1L)
   expect_equal(plan$outcome, "downloaded_unchanged")
-  expect_false(plan$publish_snapshot)
   expect_true(plan$publish_state)
   expect_equal(plan$checksum, state$checksum)
   expect_equal(plan$state$etag, "\"v2\"")
@@ -427,7 +422,6 @@ test_that("a 200 with a different checksum requires a new snapshot", {
   expect_equal(plan$outcome, "updated")
   expect_equal(plan$checksum, machine_checksum(lines))
   expect_equal(plan$previous_checksum, state$checksum)
-  expect_true(plan$publish_snapshot)
   expect_true(file.exists(plan$path))
   expect_equal(plan$descriptor$first_retrieved_at, "2026-07-01T00:00:00Z")
   expect_equal(plan$state$last_result, "updated")

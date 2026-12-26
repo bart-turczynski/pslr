@@ -127,7 +127,7 @@ psl_diff_table_keys <- function(canonical_rule, kind, arg) {
   check(is.na(readable), "which is not valid UTF-8")
   canonical_rule <- readable
   psl_diff_check_markers(canonical_rule, kind, arg)
-  key <- punycoder::host_normalize(psl_strip_marker(canonical_rule, kind))
+  key <- psl_normalize_host(psl_strip_marker(canonical_rule, kind))
   check(is.na(key), "which could not be canonicalized")
   # The normalizer keeps a final dot, because in a host name it is legal.
   check(endsWith(key, "."), "which ends with a dot")
@@ -173,7 +173,11 @@ psl_diff_table_rules <- function(x, arg) {
       (kind == "wildcard"),
     stringsAsFactors = FALSE
   )
-  apply_duplicate_policy(rules, mode = "lenient")
+  # A table has no file to name a line of.
+  tryCatch(
+    apply_duplicate_policy(rules, mode = "lenient", unit = "row"),
+    pslr_parse_error = \(cnd) psl_diff_abort(arg, paste("has", cnd$reason))
+  )
 }
 
 # Resolve a character scalar: the two reserved source names, else a local PSL
@@ -214,7 +218,7 @@ psl_diff_resolve <- function(x, arg) {
   if (!is.character(x) || length(x) != 1L || is.na(x)) {
     psl_diff_abort_type(arg)
   }
-  psl_diff_resolved(psl_diff_source_snapshot(x, arg))
+  psl_diff_resolved(psl_diff_source_snapshot(as.vector(x), arg))
 }
 
 psl_diff_resolved <- function(snapshot) {
@@ -317,7 +321,8 @@ psl_diff_frame <- function(old, new) {
 #'   rule table with the [psl_rules()] schema. `"bundled"` and `"cache"` are
 #'   reserved names, so a file with either of those names must be given as a
 #'   path carrying a directory component. A rule table may not hold a rule that
-#'   a source file may not, such as one with a final dot.
+#'   a source file may not, such as one with a final dot or a
+#'   one-label exception (`!com`).
 #' @param ... These dots are for future extension and must be empty.
 #'
 #' @section Which snapshots are available:

@@ -27,7 +27,7 @@ test_that("the shipped index rebuilds exactly on a profile mismatch", {
 
 # The release contract (PSLR-fjkaqckg): the shipped index is built under the
 # punycoder that `Imports:` names as its floor, so a user at that floor takes
-# the no-rebuild path and saves every session about 2.75 s. This half needs no
+# the no-rebuild path and saves every session about 0.2 s. This half needs no
 # particular punycoder installed, so it runs everywhere, CRAN included: it
 # catches an index regenerated under a newer punycoder while `Imports:` still
 # names the old floor, and a floor raised without regenerating the index.
@@ -78,20 +78,106 @@ test_that("the shipped index takes the no-rebuild path", {
   expect_false(snapshot$rebuilt)
 })
 
-test_that("a mismatched Unicode version rebuilds from source", {
-  local_pslr_clean()
-  testthat::local_mocked_bindings(
-    runtime_normalizer_meta = function() {
-      list(
-        normalizer = "punycoder",
-        normalizer_version = "9.9.9",
-        normalization_profile = "fake-profile",
-        unicode_version = "0.0.0"
-      )
-    }
+# The table, or the error or warning, of both ways to the same rules: normalizing
+# the shipped rules again, and parsing the source file.
+rebuild_both_ways <- function() {
+  path <- system.file("extdata", "public_suffix_list.dat", package = "pslr")
+  outcome <- function(rules) {
+    said <- NULL
+    value <- tryCatch(
+      withCallingHandlers(rules, warning = function(w) {
+        said <<- c(said, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }),
+      pslr_parse_error = conditionMessage
+    )
+    list(value = value, said = said)
+  }
+  parsed <- outcome(apply_duplicate_policy(read_psl_file(path), "lenient"))
+  list(rebuilt = outcome(rebuild_bundled_rules()), parsed = parsed)
+}
+
+test_that("the rebuild gives the table that parsing the source gives", {
+  both <- rebuild_both_ways()
+  expect_s3_class(both$rebuilt$value, "data.frame")
+  expect_identical(both$rebuilt, both$parsed)
+})
+
+test_that("a normalizer that changes names gives what parsing gives", {
+  skip_on_cran()
+  normalize <- punycoder::host_normalize
+  names_become <- function(from, to) {
+    testthat::local_mocked_bindings(
+      host_normalize = function(x, ...) {
+        x <- normalize(x, ...)
+        replace(x, x %in% from, to)
+      },
+      .package = "punycoder"
+    )
+    both <- rebuild_both_ways()
+    expect_identical(both$rebuilt, both$parsed)
+    both$rebuilt
+  }
+  # Two rules become one, which is said and dropped.
+  dropped <- names_become("edu.ac", "com.ac")
+  expect_identical(nrow(dropped$value), nrow(pslr_bundled$rules) - 1L)
+  expect_length(dropped$said, 1L)
+  expect_match(names_become("www.ck", "ck2")$value, "at least two labels")
+  expect_match(names_become("com.ac", NA)$value, "could not be canonicalized")
+})
+
+test_that("the rebuild takes every name from the runtime normalizer", {
+  rules <- pslr_bundled$rules
+  picked <- c(
+    match("normal", rules$kind),
+    match("wildcard", rules$kind),
+    match("exception", rules$kind)
   )
+  rules <- rules[picked, ]
+  rownames(rules) <- NULL
+  testthat::local_mocked_bindings(
+    host_normalize = function(x, ...) paste0("new.", x),
+    .package = "punycoder"
+  )
+  rebuilt <- rebuild_bundled_rules(rules)
+  bare <- sub("^([*][.]|!)", "", rules$raw)
+  expect_identical(rebuilt$canonical_key, paste0("new.", bare))
+  expect_identical(
+    rebuilt$canonical_rule,
+    paste0(c("", "*.", "!"), "new.", bare)
+  )
+  expect_identical(rebuilt$labels, rules$labels + 1L)
+  same <- c("line", "raw", "section", "kind")
+  expect_identical(rebuilt[same], rules[same])
+})
+
+test_that("a rule the runtime normalizer refuses is named", {
+  testthat::local_mocked_bindings(
+    host_normalize = function(x, ...) replace(x, 2L, NA_character_),
+    .package = "punycoder"
+  )
+  rule <- pslr_bundled$rules[2L, ]
+  expect_error(
+    rebuild_bundled_rules(),
+    sprintf("line %d: rule '%s' could not be", rule$line, rule$raw),
+    class = "pslr_parse_error",
+    fixed = TRUE
+  )
+})
+
+test_that("another Unicode version or profile alone rebuilds from source", {
+  local_pslr_clean()
+  # Not the installed punycoder's, which may differ from the shipped ones.
+  shipped <- pslr_bundled$meta[names(runtime_normalizer_meta())]
+  runtime <- shipped
+  testthat::local_mocked_bindings(runtime_normalizer_meta = \() runtime)
   psl_use("bundled")
-  expect_true(the_matcher$state$snapshot$rebuilt)
+  expect_false(the_matcher$state$snapshot$rebuilt)
+  for (field in c("normalization_profile", "unicode_version")) {
+    runtime <- replace(shipped, field, "0.0.0")
+    psl_use("bundled")
+    expect_true(the_matcher$state$snapshot$rebuilt, info = field)
+  }
   # The active matcher still resolves correctly after the in-memory rebuild.
   expect_identical(public_suffix("a.b.example.co.uk"), "co.uk")
   expect_identical(public_suffix("foo.github.io"), "github.io")

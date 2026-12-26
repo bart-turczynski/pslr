@@ -3,9 +3,8 @@
 ## Supported versions
 
 Security fixes are made against the latest released version of `pslr` and the
-development version on `main`. Until the first release, only `main` is
-supported. Once there is a release, please upgrade to the most recent one
-before reporting.
+development version on `main`. Please upgrade to the latest release before you
+report.
 
 | Version                        | Supported          |
 | ------------------------------ | ------------------ |
@@ -45,7 +44,17 @@ you control, or a loopback server under a test policy, is enough.
 ## Scope
 
 `pslr` is a C++ and R library for matching domain names against the Mozilla
-Public Suffix List. It makes no network connections of its own and handles no
-credentials. Its security surface is the safe handling of untrusted host
-strings through the C++ PSL matcher (buffer handling, UTF-8 processing, and
-trie traversal).
+Public Suffix List. These parts read data that others control, so a fault in
+any of them is in scope:
+
+- **Queries:** untrusted host strings, their normalization, and the C++ matcher
+  (buffer handling, UTF-8 processing, and trie traversal).
+- **`psl_refresh()`:** the only function that uses the network, and only when
+  you call it. It downloads over HTTPS and follows redirects to the same
+  origin.
+- **List files:** a downloaded list, or one you name with `path`, is read and
+  checked before use.
+- **The cache:** lists, records and locks in your user folder, which several R
+  sessions can share.
+
+`pslr` handles no credentials and refuses an address that holds a login.

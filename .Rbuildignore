@@ -73,6 +73,7 @@
 # expression, comments included: no unbalanced brackets.
 ^\.fleet-ci$
 ^\.fleet-ci\.yml$
-# The committed pkgdown favicon set and its offline builder (seor#21).
+# The committed pkgdown favicon set (seor#21).
 ^pkgdown$
-^tools/build-favicons\.sh$
+# Maintainer scripts, which need files the tarball lacks.
+^tools$

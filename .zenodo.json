@@ -5,7 +5,7 @@
   "language": "eng",
   "access_right": "open",
   "license": "MIT",
-  "description": "<p>A focused R implementation of the Public Suffix List (PSL). Bundles a reproducible, pinned PSL snapshot and implements the official prevailing-rule algorithm to answer public-suffix (eTLD) and registrable-domain (eTLD+1) queries. Distinguishes ICANN and PRIVATE rule sections, accepts Unicode and ASCII hostnames via <code>punycoder</code> canonicalization, and supports an explicit, validated offline refresh path. The matcher is compiled with <code>cpp11</code> and requires no external system library. Used as the PSL engine by the <code>rurl</code> package.</p>",
+  "description": "<p>A focused R implementation of the Public Suffix List (PSL). Bundles a reproducible, pinned PSL snapshot and implements the official prevailing-rule algorithm to answer public-suffix (eTLD) and registrable-domain (eTLD+1) queries. Distinguishes ICANN and PRIVATE rule sections, accepts Unicode and ASCII hostnames via <code>punycoder</code> canonicalization. Works offline, and can download and validate a newer list on request. The matcher is compiled with <code>cpp11</code> and requires no external system library. Used as the PSL engine by the <code>rurl</code> package.</p>",
   "creators": [
     {
       "name": "Turczynski, Bart",

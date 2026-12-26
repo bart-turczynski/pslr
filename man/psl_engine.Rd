@@ -19,6 +19,10 @@ snapshot) or \code{"path"} (a custom file).}
 \item{path}{For \code{source = "path"}, a single readable PSL-format UTF-8 file
 containing one complete ICANN section and one complete PRIVATE section,
 using official markers. Must be \code{NULL} for any other source.}
+
+\item{x}{An engine, as returned by \code{psl_engine()}, or the snapshot in it.}
+
+\item{...}{Not used.}
 }
 \value{
 An engine object that the query functions can be pointed at (via
@@ -34,8 +38,9 @@ controls.
 The engine is \strong{process-local}: its compiled matcher is a C++ external
 pointer that does not serialize across R sessions or parallel workers.
 Saving and reloading an engine, or sending one to a worker, does not carry
-the matcher. To persist an engine, serialize its snapshot descriptor and
-rebuild the engine from it in the target process.
+the matcher. To use the same list elsewhere, copy the list file and build
+the engine there with \code{psl_engine("path", path = )}. \code{\link[=psl_identity]{psl_identity()}} gives
+the same checksum on both sides when it is the same list.
 }
 \examples{
 engine <- psl_engine("bundled")
@@ -59,4 +64,3 @@ psl_engine("path", path = dat)
 \seealso{
 \code{\link[=psl_use]{psl_use()}}, \code{\link[=psl_version]{psl_version()}}
 }
-\keyword{internal}

@@ -77,10 +77,11 @@ psl_status_corrupt_message <- function(what) {
   sprintf(
     paste0(
       "pslr could not read %s in %s, so no freshness claim can be made. ",
-      "Run psl_refresh(force = TRUE) to rebuild it."
+      "Run psl_refresh(force = TRUE) to rebuild it. %s"
     ),
     what,
-    psl_cache_dir()
+    psl_cache_dir(),
+    psl_own_address_hint
   )
 }
 
@@ -98,7 +99,7 @@ psl_status_integrity_message <- function(integrity) {
   sprintf(
     paste0(
       "The selected cache snapshot cannot be trusted because %s. ",
-      "Run psl_refresh(force = TRUE) to republish it."
+      "Run psl_refresh(force = TRUE) to republish it. %s"
     ),
     switch(
       integrity,
@@ -106,7 +107,8 @@ psl_status_integrity_message <- function(integrity) {
       checksum_mismatch = "its bytes no longer match their checksum",
       unknown_schema = "its descriptor is unreadable or unsupported",
       integrity
-    )
+    ),
+    psl_own_address_hint
   )
 }
 
@@ -117,10 +119,13 @@ psl_status_ambiguous_message <- function() {
   )
 }
 
-psl_status_skew_message <- function() {
-  paste(
-    "The local clock is behind the last recorded check, so the age of that",
-    "check is unknown. Correct the clock, then run psl_refresh(force = TRUE)."
+psl_status_skew_message <- function(request_url) {
+  sprintf(
+    paste(
+      "The local clock is behind the last recorded check, so the age of that",
+      "check is unknown. Correct the clock, then run %s."
+    ),
+    psl_refresh_advice(request_url, "force = TRUE")
   )
 }
 
@@ -418,7 +423,7 @@ psl_status_claim <- function(inspected, source, now, interval) {
       fields,
       list(
         state = "unknown",
-        message = psl_status_skew_message()
+        message = psl_status_skew_message(source$request_url)
       )
     ))
   }
@@ -549,7 +554,7 @@ psl_status_now <- function(now) {
   if (!ok) {
     stop("`now` must be a single non-missing POSIXct time.", call. = FALSE)
   }
-  as.POSIXct(now, tz = "UTC")
+  psl_as_time(now)
 }
 
 #' Offline freshness status of a Public Suffix List snapshot
@@ -559,7 +564,7 @@ psl_status_now <- function(now) {
 #' source, whether a check is merely due, whether a newer snapshot has actually
 #' been observed, or whether the local state cannot support any claim at all.
 #'
-#' The call is strictly offline and read-only. It makes no request, writes
+#' The call is strictly offline and read-only. It makes no request and writes
 #' nothing; unreadable local state is reported as `"unknown"` with remediation
 #' rather than raised as an error, so a usable active list always stays
 #' inspectable.
@@ -572,7 +577,7 @@ psl_status_now <- function(now) {
 #'     1.1.1 or earlier left a cache behind, `message` says that this version no
 #'     longer reads it.}
 #'   \item{`unknown`}{Required local state is corrupt, ambiguous, or affected
-#'     by clock skew; `message` carries the remediation.}
+#'     by clock skew, or a newer pslr wrote it; `message` says what to do.}
 #'   \item{`untracked`}{The snapshot has no applicable remote source, so no
 #'     freshness claim can be made about it.}
 #'   \item{`update_available`}{A successful earlier check found a *newer* list
@@ -686,13 +691,22 @@ psl_status_days <- function(days) {
 
 # The refresh to advise for a list from this source. A bare call asks the
 # official address, so for any other one the address has to be given.
-psl_refresh_advice <- function(request_url, activate = FALSE) {
-  call <- if (activate) "psl_refresh(activate = TRUE)" else "psl_refresh()"
+psl_refresh_advice <- function(request_url, args = "") {
+  call <- sprintf("psl_refresh(%s)", args)
   if (identical(request_url, psl_official_url)) {
     call
   } else {
     paste(call, "with the address of its source")
   }
+}
+
+# The refresh that checks the source of an inspected list again. Before
+# `next_check_at` a bare call would skip the check and change nothing. The
+# moment of the inspection is the last check plus its age.
+psl_check_advice <- function(status) {
+  now <- status$checked_at + status$check_age_days * 86400
+  open <- !psl_check_allowed(status$next_check_at, now)
+  psl_refresh_advice(status$request_url, if (open) "force = TRUE" else "")
 }
 
 psl_status_detail <- function(x) {
@@ -707,13 +721,13 @@ psl_status_detail <- function(x) {
     update_available = paste(
       "The last successful check found a newer list at this source.",
       "Run",
-      psl_refresh_advice(x$request_url, activate = TRUE),
-      "to fetch and use them."
+      psl_refresh_advice(x$request_url, "activate = TRUE"),
+      "to use it."
     ),
     never_checked = paste(
       "No successful check has confirmed these bytes against the source.",
       "Run",
-      psl_refresh_advice(x$request_url),
+      psl_check_advice(x),
       "to check."
     ),
     check_due = sprintf(
@@ -722,7 +736,7 @@ psl_status_detail <- function(x) {
         "interval has since elapsed. Run %s to check again."
       ),
       psl_status_days(x$check_age_days),
-      psl_refresh_advice(x$request_url)
+      psl_check_advice(x)
     ),
     confirmed_current = sprintf(
       "The source confirmed this list %s ago.",
@@ -774,14 +788,21 @@ psl_status_field_lines <- function(x) {
   sprintf("  %s %s", formatC(labels, width = -max(nchar(labels))), values)
 }
 
+# Is `x` still one whole status? Subsetting keeps the class, but can leave out
+# columns or give a row of `NA`.
+psl_status_printable <- function(x) {
+  nrow(x) == 1L &&
+    all(names(psl_status_columns) %in% names(x)) &&
+    !is.na(x$state)
+}
+
 #' @rdname psl_status
 #' @param x A `psl_status` row, as returned by [psl_status()].
 #' @return `format()` returns a character vector of display lines and `print()`
 #'   returns `x` invisibly.
-#' @keywords internal
 #' @export
 format.psl_status <- function(x, ...) {
-  if (nrow(x) != 1L) {
+  if (!psl_status_printable(x)) {
     return(format.data.frame(x, ...))
   }
   c(
@@ -793,10 +814,9 @@ format.psl_status <- function(x, ...) {
 }
 
 #' @rdname psl_status
-#' @keywords internal
 #' @export
 print.psl_status <- function(x, ...) {
-  if (nrow(x) != 1L) {
+  if (!psl_status_printable(x)) {
     print.data.frame(x, ...)
     return(invisible(x))
   }

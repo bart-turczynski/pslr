@@ -49,6 +49,11 @@ psl_source_checksum <- function(path) {
   paste0("sha256:", psl_sha256_file(path))
 }
 
+# The same for bytes already read.
+psl_bytes_checksum <- function(bytes) {
+  paste0("sha256:", digest::digest(bytes, algo = "sha256", serialize = FALSE))
+}
+
 # Do these bytes match a checksum? Bytes that cannot be read do not. `expected`
 # is an identity the caller already validated, so a value that is not one is a
 # caller bug, and errors rather than reading as a mismatch.
@@ -109,7 +114,7 @@ psl_current_source_state <- function(request_url) {
 # the path and unlinks it on every exit; a body becomes a snapshot only after
 # full validation.
 psl_refresh_destfile <- function() {
-  dir.create(psl_cache_dir(), recursive = TRUE, showWarnings = FALSE)
+  psl_dir_create_problem(psl_cache_dir())
   tempfile("pslr-body-", tmpdir = psl_cache_dir(), fileext = ".part")
 }
 
@@ -165,15 +170,18 @@ psl_refresh_engine <- function(plan) {
 # older pslr accepted and this one does not. The parser's own message can quote
 # the list, so it stays out, as it does for a response body.
 psl_refresh_engine_classed <- function(plan) {
-  tryCatch(
+  psl_warn_after(tryCatch(
     psl_refresh_engine(plan),
     error = function(cnd) {
       stop(psl_refresh_validation_error(
-        "Refresh failed: this pslr cannot use the cached list of this source.",
+        paste(
+          "Refresh failed: this pslr cannot use the cached list of this",
+          "source. If the cache selects that list, psl_use(\"cache\") says why."
+        ),
         request_url = plan$request_url
       ))
     }
-  )
+  ))
 }
 
 # Commit one plan. A skip observed nothing, so it appends no source-state
@@ -190,7 +198,9 @@ psl_commit_plan <- function(request_url, plan) {
   }
   psl_publish_refresh(
     request_url,
-    path = if (plan$publish_snapshot) plan$path else NULL,
+    # Whether these bytes are published already is looked at under the publish
+    # lock. Until then, a prune in another session can remove them.
+    path = if (is.na(plan$path)) NULL else plan$path,
     checksum = plan$checksum,
     descriptor = plan$descriptor,
     state = plan$state,
@@ -322,7 +332,9 @@ psl_check_refresh_dots <- function(...) {
 #'
 #' Revalidates the Public Suffix List against its source and publishes any
 #' changed bytes into the user cache. This is the only function in the package
-#' that accesses the network, and only when you call it explicitly.
+#' that accesses the network, and only when you call it explicitly. It needs
+#' the \pkg{curl} package, which pslr does not install:
+#' `install.packages("curl")`.
 #'
 #' @param url Absolute `https` URL of the list source. Defaults to the official
 #'   list. URLs with another scheme, embedded credentials, a query string, or a
@@ -362,15 +374,19 @@ psl_check_refresh_dots <- function(...) {
 #' deduplicated. Publication is append-only: snapshot bytes and their descriptor
 #' are written before any reference to them, so an interrupted refresh never
 #' exposes a dangling reference. Refreshes of one source are serialized across
-#' processes; a second concurrent refresh of the same source makes no request
-#' and signals a busy error. So does a refresh that was suspended for so long,
+#' processes: a second one waits up to 10 seconds for the first, then goes on.
+#' If the first is still running, it makes no request and signals a
+#' `pslr_refresh_busy` error. So does a refresh that was suspended for so long,
 #' more than 15 minutes, that another process has taken over; it saves nothing
 #' more. A failed refresh records only a coarse attempt and
-#' leaves the cache, the selected snapshot, and the active matcher untouched.
+#' leaves the selected snapshot and the active matcher untouched.
+#' A refused address is a `pslr_refresh_url_policy_error`, and a list that
+#' cannot be saved a `pslr_refresh_publication_error`.
 #'
-#' If a newer version of pslr has written this cache in a format this version
-#' cannot read, no request is made, nothing in the cache changes, and the error
-#' (class `pslr_refresh_schema_error`) says to update pslr.
+#' If a newer version of pslr has written the records of this source or of the
+#' selected list in a format this version cannot read, no request is made,
+#' nothing in the cache changes, and the error (class
+#' `pslr_refresh_schema_error`) says to update pslr.
 #'
 #' @return Invisibly, a `psl_refresh_result` with stable fields `outcome`,
 #'   `request_url`, `effective_url`, `http_status`, `checked_at`,
@@ -441,6 +457,10 @@ psl_activate_path <- function(path) {
 #' deduplicated, while conflicting rule kinds for the same labels are fatal.
 #' Cache and custom-path sources are read in source form and indexed under the
 #' runtime normalizer; they never reuse the bundled generated index.
+#'
+#' `"cache"` is an error when there is no cached list, when its files or the
+#' record of the selected list are damaged, or when only pslr 1.1.1 or earlier,
+#' or a newer pslr, wrote the cache. The message says what to run.
 #'
 #' @return Invisibly, the [psl_version()] row for the newly active list.
 #' @seealso [psl_refresh()], [psl_version()], [psl_rules()]

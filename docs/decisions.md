@@ -28,7 +28,8 @@ criteria.
 
 **Decision.** All Unicode NFC/case normalization, label validation, and
 A-label/U-label conversion is delegated to `punycoder::host_normalize()`.
-`pslr` adds only IPv4-literal rejection and the missing-vs-invalid distinction.
+`pslr` adds only IPv4-literal rejection, the missing-vs-invalid distinction and,
+since 1.3.0, the set of characters allowed after normalization.
 
 **Context.** IDNA is intricate and version-sensitive; duplicating it would risk
 `pslr` and `punycoder` diverging. The dependency DAG is strict:
@@ -39,6 +40,10 @@ dependency, so comparison is apples-to-apples. The normalizer's profile and
 Unicode version become part of result identity (D12) and drive the compatibility
 rebuild (D13). Behavior must not depend on `punycoder`'s process-wide `strict`
 option, and must be identical with or without the optional `libidn2` backend.
+All calls go through `psl_normalize_host()`, which turns the hyphen checks and
+STD3 off, as the WHATWG URL Standard does. Without STD3 punycoder also passes
+characters such as `/`, `:` or a space that it mapped another character to, so
+pslr then allows only `a` to `z`, `0` to `9`, `.`, `-` and `_` (PRD §5.2).
 Ref: `R/canonicalize.R`, `R/parser.R:9`.
 
 ---
@@ -74,8 +79,8 @@ reproducibility.
 **Consequences.** `psl_refresh()` accepts only an absolute `https` URL, rejects
 embedded credentials, refuses a redirect to a non-HTTPS effective URL, caps the
 download size, validates before publishing, and commits atomically. The
-downloader is an injected seam (`getOption("pslr.downloader")`) so CI never
-depends on publicsuffix.org. Ref: `R/refresh.R:224`, `:312`.
+downloader is an injected seam (`getOption("pslr.transport")`) so CI never
+depends on publicsuffix.org. Ref: `R/refresh.R`, `R/http-transport.R`.
 
 ---
 
@@ -225,17 +230,20 @@ omitted; the checksum carries its algorithm prefix. Ref: `R/metadata.R:69`.
 
 **Decision.** Before activating the shipped generated index, compare its
 normalization profile / Unicode version to the runtime `punycoder`. If either
-differs, re-parse `inst/extdata/*.dat` in memory (lenient) before activating.
+differs, normalize the names of the shipped rules again, from their source
+text, before activating.
 
 **Context.** An index canonicalized under one profile must never be matched
 against hosts canonicalized under another. The shipped index is a startup
 optimization for the bundled list only.
 
 **Consequences.** A profile mismatch adds a one-time cold-activation cost
-(reported separately by the benchmark), never a wrong answer. The rebuild does
+(reported separately by the benchmark), never a wrong answer. Until 1.3.0 the
+rebuild parsed `inst/extdata/*.dat` again; only the names depend on the
+normalizer, so that cost over a second a session for the same table. The rebuild does
 not alter the shipped source identity or checksum. Cache and custom-path
 snapshots are always indexed at activation under the runtime normalizer. Ref:
-`R/matcher.R:82`, `:96`.
+`R/list-sources.R`.
 
 ---
 
@@ -557,7 +565,7 @@ Status: **accepted** (3–1; the dissent is recorded above).
 **Decision.** Since 1.3.0 pslr neither reads nor migrates the cache that 1.1.1
 and earlier wrote (`current.rds` plus `psl-<hex>.dat`), and it verifies no MD5
 checksum. When such a cache is all there is, `psl_use("cache")` and
-`psl_diff("cache")` fail with a message that says so, and `psl_status("cache")`
+`psl_diff("bundled", "cache")` fail with a message that says so, and `psl_status("cache")`
 is `missing` with the same message. The marker is checked for existence only and
 never opened. `psl_cache_prune()` deletes the old files, but only when every
 record stream can be read and the selected snapshot verifies.
@@ -586,7 +594,7 @@ at the source it was asked for and at the list that source named last, and stops
 before it takes a lock or makes a request, with a `pslr_refresh_schema_error`
 that says to update pslr. It looks again under the source lock and under the
 publish lock. `psl_use("cache")` and
-`psl_diff("cache")` give the same message when the newest selection is the newer
+`psl_diff("bundled", "cache")` give the same message when the newest selection is the newer
 one; `psl_status()` reports `unknown` with it; `psl_cache_prune()` deletes
 nothing when anything in the cache is in a newer format. A snapshot descriptor
 in a newer format is a stored record like the others and gets the same answers. Any other unsupported version is damage, which

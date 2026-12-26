@@ -32,13 +32,25 @@ test_that("the bundled list reports runtime normalizer identifiers", {
   v <- psl_version()
   expect_identical(v$source, "bundled")
   expect_identical(v$normalizer, "punycoder")
-  prof <- punycoder::normalization_profile_info()
+  prof <- punycoder::normalization_profile_info(
+    check_hyphens = FALSE,
+    use_std3 = FALSE
+  )
   expect_identical(v$normalization_profile, as.character(prof$profile))
   expect_identical(v$unicode_version, as.character(prof$unicode_version))
   expect_identical(
     v$normalizer_version,
     as.character(utils::packageVersion("punycoder"))
   )
+})
+
+test_that("the normalizer version is the loaded one, not the installed (#39)", {
+  loaded <- unname(getNamespaceVersion("punycoder"))
+  local_mocked_bindings(
+    packageVersion = \(...) package_version("99.0"),
+    .package = "utils"
+  )
+  expect_identical(runtime_normalizer_meta()$normalizer_version, loaded)
 })
 
 test_that("checksum carries an algorithm prefix and path is typed NA", {

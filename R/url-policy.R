@@ -151,15 +151,16 @@ psl_is_source_url <- function(url) {
 
 # Does `url`, from psl_readable_text(), hold whitespace or a control character?
 # The character classes follow the session, and in a C or Latin-1 session miss
-# those above U+007F, so their code points are named too. U+2007, a no-break
-# space, is refused with the spaces around it.
+# those above U+007F, so their code points are named too. The no-break spaces
+# U+00A0, U+2007 and U+202F are in no class, and are refused as well.
 psl_has_blank <- function(url) {
   beyond_ascii <- c(
-    128:159,
+    128:160,
     0x1680,
     0x2000:0x200a,
     0x2028,
     0x2029,
+    0x202f,
     0x205f,
     0x3000
   )
@@ -236,6 +237,10 @@ psl_same_origin <- function(a, b) {
 # worse failure mode than an explicit "supply the target yourself". The
 # resolved target must pass the full URL policy and stay same-origin.
 psl_redirect_target <- function(current_url, location) {
+  # Marked, because trimws() stops on unmarked UTF-8 in an EUC-JP session.
+  if (is.character(location)) {
+    location <- psl_readable_text(location)
+  }
   usable <- is.character(location) &&
     length(location) == 1L &&
     !is.na(location) &&

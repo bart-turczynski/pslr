@@ -106,6 +106,32 @@ test_that("an unreadable source file is rejected before parsing", {
   )
 })
 
+test_that("a list has the checksum of the bytes it was read from (#38)", {
+  local_pslr_clean()
+  path <- write_test_list("net")
+  checksum <- psl_source_checksum(path)
+  parse <- parse_psl_bytes
+  # Another process replaces the file between the read and the end.
+  local_mocked_bindings(parse_psl_bytes = function(bytes) {
+    write_test_list("org", path = path)
+    parse(bytes)
+  })
+  engine <- psl_engine("path", path = path)
+  expect_identical(psl_identity(engine), checksum)
+  expect_true("net" %in% engine$snapshot$rules$canonical_rule)
+})
+
+test_that("a duplicate rule is no invalid list where warnings stop (#38)", {
+  local_pslr_clean()
+  url <- "https://example.test/list.dat"
+  local_fake_transport(list(list(path = write_test_list("com"))))
+  expect_warning(psl_refresh(url), "dropped 1 duplicate rule")
+  withr::local_options(warn = 2)
+  expect_error(psl_refresh(url, force = TRUE), "dropped 1 duplicate rule")
+  # Nor is the cached one, which a skip activates.
+  expect_error(psl_refresh(url, activate = TRUE), "dropped 1 duplicate rule")
+})
+
 test_that("psl_use('cache') activates the selected v2 snapshot", {
   local_pslr_clean()
   local_fake_transport()

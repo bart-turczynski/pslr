@@ -13,6 +13,9 @@ local_fake_clock <- function(step = 1, .env = parent.frame()) {
   state
 }
 
+# The name of another session's token.
+fake_token <- function(id) paste0("token-", digest::digest(id, algo = "md5"))
+
 # Record sleep requests instead of performing them.
 local_recording_sleep <- function(.env = parent.frame()) {
   state <- new.env(parent = emptyenv())
@@ -97,6 +100,9 @@ test_that("a busy lock is a classed condition or NULL, as the caller asks", {
   )
   expect_s3_class(busy, "pslr_lock_busy")
   expect_identical(busy$lock, "publish")
+  # The message says where the lock is and how long a dead one counts.
+  expect_match(conditionMessage(busy), psl_lock_path("publish"), fixed = TRUE)
+  expect_match(conditionMessage(busy), "15 minutes")
   expect_null(psl_with_lock("publish", "never runs", on_busy = "null"))
 })
 
@@ -164,6 +170,17 @@ test_that("a stale lock artifact does not by itself imply ownership", {
   lock <- psl_lock_acquire("publish")
   expect_s3_class(lock, "psl_lock")
   psl_lock_release(lock)
+})
+
+test_that("a wait ends in time when the clock stands still or goes back", {
+  local_lock_cache()
+  sleeps <- local_recording_sleep()
+  local_fake_clock(step = -1)
+  withr::local_options(pslr.lock_timeout = 5, pslr.lock_retry_interval = 1)
+  dir.create(psl_lock_path("publish"), recursive = TRUE)
+  local_mocked_bindings(psl_lock_age = \(path) 0)
+  expect_null(psl_lock_acquire("publish"))
+  expect_length(sleeps$calls, 5L)
 })
 
 test_that("the clock seam must supply a real time", {
@@ -253,9 +270,10 @@ run_other_session <- function(lines) {
   writeLines(c(sprintf(".libPaths(%s)", libs), cache, load, lines), script)
   out <- system2(
     file.path(R.home("bin"), "Rscript"),
-    shQuote(script),
+    c("--vanilla", shQuote(script)),
     stdout = TRUE,
-    stderr = TRUE
+    stderr = TRUE,
+    timeout = 120
   )
   if (!is.null(attr(out, "status"))) {
     stop(paste(out, collapse = "\n"))
@@ -388,17 +406,17 @@ test_that("only the lock whose age was read is removed", {
   replace_lock <- function() {
     unlink(path, recursive = TRUE)
     dir.create(path)
-    file.create(file.path(path, "token-other"))
+    file.create(file.path(path, fake_token("other")))
   }
   dir.create(path, recursive = TRUE)
-  file.create(file.path(path, "token-gone"))
+  file.create(file.path(path, fake_token("gone")))
   # Another session removes the stale lock too, and is faster.
   local_mocked_bindings(psl_lock_age = function(path) {
     replace_lock()
     3600
   })
   expect_false(psl_lock_reclaim_stale(path))
-  expect_identical(list.files(path), "token-other")
+  expect_identical(list.files(path), fake_token("other"))
 })
 
 test_that("the lock of an older pslr is respected, then taken over", {
@@ -421,10 +439,10 @@ test_that("the lock of an older pslr is respected, then taken over", {
 test_that("a release leaves no lock behind when another token is there", {
   local_lock_cache()
   lock <- psl_lock_acquire("publish")
-  late <- file.path(lock$path, "token-late")
+  late <- file.path(lock$path, fake_token("late"))
   file.create(late)
   psl_lock_release(lock)
-  expect_identical(list.files(lock$path), "token-late")
+  expect_identical(list.files(lock$path), fake_token("late"))
   # What the late session does when it sees two tokens.
   psl_lock_delete(late)
   expect_true(psl_lock_delete_folder(lock$path))
@@ -435,15 +453,203 @@ test_that("two sessions in one lock folder do not both get the lock", {
   withr::local_options(pslr.lock_timeout = 0, pslr.lock_try_create = \(p) TRUE)
   path <- psl_lock_path("publish")
   dir.create(path, recursive = TRUE)
-  file.create(file.path(path, "token-other"))
+  file.create(file.path(path, fake_token("other")))
   expect_null(psl_lock_acquire("publish"))
-  expect_identical(list.files(path), "token-other")
+  expect_identical(list.files(path), fake_token("other"))
   # The other one is an older pslr, which writes a note and no token.
-  file.rename(file.path(path, "token-other"), file.path(path, "owner.rds"))
+  file.rename(
+    file.path(path, fake_token("other")),
+    file.path(path, "owner.rds")
+  )
   expect_null(psl_lock_acquire("publish"))
   expect_identical(list.files(path), "owner.rds")
   # The folder is gone before the token is written.
   unlink(path, recursive = TRUE)
   expect_null(psl_lock_acquire("publish"))
   expect_length(psl_locks_held(), 0L)
+})
+
+# A folder outside the cache that nobody changed for an hour, and a link to it
+# at `at`: a symbolic one, or on Windows a junction, which needs no privilege.
+local_linked_folder <- function(at, env = parent.frame()) {
+  folder <- withr::local_tempdir(.local_envir = env)
+  dir.create(file.path(folder, "sub"))
+  file.create(file.path(folder, c("thesis.txt", "owner.rds", "sub/data.csv")))
+  Sys.setFileTime(folder, Sys.time() - 3600)
+  dir.create(dirname(at), recursive = TRUE, showWarnings = FALSE)
+  linked <- if (.Platform$OS.type == "windows") {
+    Sys.junction(folder, at)
+  } else {
+    file.symlink(folder, at)
+  }
+  stopifnot(linked, file.exists(file.path(at, "thesis.txt")))
+  folder
+}
+
+test_that("a lock that is a link is removed without what it points to (#30)", {
+  local_pslr_clean()
+  url <- "https://example.test/list.dat"
+  local_fake_transport(list(list(path = write_test_list())))
+  files <- c("owner.rds", "sub/data.csv", "thesis.txt")
+  for (name in c(psl_publish_lock_name, psl_source_lock_name(url))) {
+    for (use in list(\() psl_refresh(url, force = TRUE), psl_cache_prune)) {
+      link <- psl_lock_path(name)
+      folder <- local_linked_folder(link)
+      use()
+      expect_identical(list.files(folder, recursive = TRUE), files)
+      psl_lock_remove(link, character())
+      expect_false(dir.exists(link))
+      expect_identical(list.files(folder, recursive = TRUE), files)
+    }
+  }
+})
+
+test_that("a link to nothing does not keep a lock busy (#30)", {
+  skip_on_os("windows")
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  dir.create(psl_lock_dir(), recursive = TRUE)
+  file.symlink("nowhere", psl_lock_path("publish"))
+  lock <- psl_lock_acquire("publish")
+  expect_s3_class(lock, "psl_lock")
+  expect_identical(psl_lock_tokens(lock$path), lock$token)
+  expect_false(psl_lock_is_link(lock$path))
+  expect_false(psl_lock_is_link(psl_lock_path("absent")))
+  expect_false(psl_lock_reclaim_stale(psl_lock_path("absent")))
+})
+
+test_that("a lock that takes the place of a link stays (#30)", {
+  local_lock_cache()
+  path <- psl_lock_path("publish")
+  token <- file.path(path, fake_token("other"))
+  # Another session removes the link after this one saw it, and takes the lock.
+  local_mocked_bindings(psl_lock_is_link = function(path) {
+    dir.create(path, showWarnings = FALSE, recursive = TRUE)
+    file.create(token)
+    TRUE
+  })
+  psl_lock_remove(path, character())
+  expect_true(file.exists(token))
+})
+
+test_that("a lock dated in the future does not hold until then (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  Sys.setFileTime(path, Sys.time() + 600)
+  expect_null(psl_lock_acquire("publish"))
+  Sys.setFileTime(path, Sys.time() + 86400)
+  lock <- psl_lock_acquire("publish")
+  expect_s3_class(lock, "psl_lock")
+  psl_lock_release(lock)
+})
+
+test_that("a lock keeps what pslr did not write (#30)", {
+  local_pslr_clean()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  file.create(file.path(path, c("owner.rds", fake_token("old"))))
+  folder <- local_linked_folder(file.path(path, "linked"))
+  age_lock("publish")
+  expect_error(
+    psl_lock_acquire("publish"),
+    "holds something pslr did not write: linked. Move what you want to keep",
+    class = "pslr_lock_unavailable",
+    fixed = TRUE
+  )
+  expect_error(
+    psl_cache_prune(),
+    "did not write",
+    class = "pslr_refresh_publication_error"
+  )
+  url <- "https://example.test/list.dat"
+  file.rename(path, psl_lock_path(psl_source_lock_name(url)))
+  expect_error(
+    psl_refresh(url),
+    "did not write",
+    class = "pslr_refresh_publication_error"
+  )
+  file.rename(psl_lock_path(psl_source_lock_name(url)), path)
+  expect_length(list.files(folder, recursive = TRUE), 3L)
+  # A release takes its own files out and leaves the rest.
+  expect_false(psl_lock_remove(path, fake_token("old")))
+  expect_identical(list.files(path), "linked")
+  expect_length(list.files(folder, recursive = TRUE), 3L)
+})
+
+test_that("a file that only starts like a token is foreign (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  notes <- file.path(psl_lock_path("publish"), "token-notes.txt")
+  dir.create(dirname(notes), recursive = TRUE)
+  file.create(notes)
+  age_lock("publish")
+  expect_error(
+    psl_lock_acquire("publish"),
+    "did not write: token-notes.txt",
+    class = "pslr_lock_unavailable"
+  )
+  expect_true(file.exists(notes))
+})
+
+test_that("a folder with the name of a lock's own file is foreign (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  for (name in c("owner.rds", fake_token("old"))) {
+    dir.create(file.path(path, name), recursive = TRUE)
+    file.create(file.path(path, name, "thesis.txt"))
+    age_lock("publish")
+    expect_error(
+      psl_lock_acquire("publish"),
+      paste("did not write:", name),
+      class = "pslr_lock_unavailable"
+    )
+    expect_true(file.exists(file.path(path, name, "thesis.txt")))
+    unlink(path, recursive = TRUE)
+  }
+})
+
+test_that("an old lock that cannot be deleted is reported as such (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  local_mocked_bindings(psl_lock_remove = \(...) FALSE)
+  expect_null(psl_lock_acquire("publish"))
+  age_lock("publish")
+  expect_error(
+    psl_lock_acquire("publish"),
+    "pslr cannot delete it",
+    class = "pslr_lock_unavailable"
+  )
+})
+
+test_that("a link to nothing that cannot be deleted is reported (#30)", {
+  local_lock_cache()
+  withr::local_options(pslr.lock_timeout = 0)
+  link <- psl_lock_path("publish")
+  folder <- local_linked_folder(link)
+  unlink(folder, recursive = TRUE)
+  # As on Windows, where R sees no link there.
+  local_mocked_bindings(psl_lock_is_symlink = \(path) FALSE)
+  expect_error(
+    psl_lock_acquire("publish"),
+    "pslr cannot delete it",
+    class = "pslr_lock_unavailable"
+  )
+  unlink(link)
+})
+
+test_that("a lock whose taking is interrupted is not left held", {
+  local_pslr_clean()
+  # Interrupted after the folder exists, before the caller has the handle.
+  with_mocked_bindings(
+    expect_error(psl_with_publish_lock("never"), "interrupted"),
+    psl_lock_stamp = function(...) stop("interrupted")
+  )
+  expect_false(dir.exists(psl_lock_path(psl_publish_lock_name)))
+  expect_identical(psl_with_publish_lock("again"), "again")
 })

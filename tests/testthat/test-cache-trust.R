@@ -90,7 +90,8 @@ test_that("a damaged newest selection never brings back an older list", {
     expect_identical(status$state, "unknown")
     expect_match(status$message, "could not read the cache selection record")
     expect_false(any(psl_snapshots()$selected_cache))
-    expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+    expect_warning(removed <- psl_cache_prune(keep = 0L), "No list was deleted")
+    expect_identical(nrow(removed), 0L)
 
     # A plain refresh, here one that makes no request, repairs the record.
     local_no_request()
@@ -195,7 +196,8 @@ test_that("a file that is no generation, or in place of a stream, is safe", {
   writeLines("not a folder", dir)
   expect_error(psl_use("cache"), "PSL cache is corrupt")
   expect_identical(psl_status("cache")$state, "unknown")
-  expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+  expect_warning(removed <- psl_cache_prune(keep = 0L), "No list was deleted")
+  expect_identical(nrow(removed), 0L)
   local_no_request()
   expect_error(psl_refresh(trust_url), class = "pslr_refresh_publication_error")
 })
@@ -206,6 +208,9 @@ test_that("a selection stream with no readable record is repaired as well", {
 
   expect_error(psl_use("cache"), "Run psl_refresh().", fixed = TRUE)
   expect_error(psl_diff("cache", "bundled"), "PSL cache is corrupt")
+  # A bare psl_refresh() would select the official list instead.
+  expect_error(psl_use("cache"), "another address")
+  expect_match(psl_status("cache")$message, "another address")
   expect_other_sources_work()
   expect_identical(psl_status("cache")$state, "unknown")
 
@@ -241,7 +246,11 @@ test_that("a cache in a newer format is named and never written to", {
       expect_identical(status$state, "unknown")
       expect_match(status$message, "Update pslr")
       expect_identical(folder_state(psl_cache_dir()), before)
-      expect_identical(nrow(psl_cache_prune(keep = 0L)), 0L)
+      expect_warning(
+        removed <- psl_cache_prune(keep = 0L),
+        "No list was deleted"
+      )
+      expect_identical(nrow(removed), 0L)
       expect_identical(folder_state(psl_snapshot_dir()), snapshots)
     }
   }
@@ -365,7 +374,7 @@ test_that("each reader of the source records keeps its own rule for damage", {
       from = !is.na(status$request_url),
       sources = row$source_count,
       current = row$current_for_any_source,
-      pruned = nrow(psl_cache_prune(keep = 0L))
+      pruned = nrow(suppressWarnings(psl_cache_prune(keep = 0L)))
     )
   })
 

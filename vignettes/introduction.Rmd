@@ -144,7 +144,8 @@ suffix_extract("blog.user.github.io")
 public_suffix_rule(c("www.ck", "a.b.kobe.jp", "example.madeuptld"))
 ```
 
-All query functions are vectorized, length- and name-preserving, and NA-safe.
+All query functions are vectorized and NA-safe, and return one result per host.
+Those that return a vector keep the names of the input.
 Invalid input (URLs, IPv6, empty labels, dotted-decimal IPv4 literals, ...) is
 `NA` by default; pass `invalid = "error"` to abort on the first invalid element.
 
@@ -153,7 +154,9 @@ Invalid input (URLs, IPv6, empty labels, dotted-decimal IPv4 literals, ...) is
 The package ships with a pinned snapshot, so it works fully offline and the
 bundled list is the default for every query. `psl_refresh()` is the *only*
 function that touches the network: an explicit, HTTPS-only, validated download
-into a user cache. `psl_use()` chooses which list backs the session.
+into a user cache. It needs the curl package, which `pslr` does not install:
+run `install.packages("curl")` once. `psl_use()` chooses which list backs the
+session.
 
 ```{r, eval = FALSE}
 # Revalidate against upstream, publish any changed bytes, and activate them:
@@ -261,12 +264,14 @@ A successful `psl_refresh()` returns invisibly with exactly one outcome:
 | `downloaded_unchanged` | 1 | yes | A `200` whose validated bytes hash to the snapshot already held. |
 
 `downloaded_unchanged` is the honest name for the case where no validator was
-usable, so the list had to be fetched to find out that it was identical.
+usable, so the list had to be fetched to find out that it was identical. The
+table counts the usual requests: each redirect adds one, and so does the repair
+of a damaged cached list.
 
 Anything that is not one of those four is a failure, and failures are classed
 errors rooted at `pslr_refresh_error` — never a success-shaped result. A failed
-refresh leaves the cache, the selected snapshot, and the active matcher exactly
-as they were.
+refresh leaves the selected snapshot and the active matcher exactly as they
+were.
 
 ### Courtesy: no more than daily
 
@@ -274,7 +279,8 @@ The Public Suffix List asks clients to download it no more than once a day. An
 ordinary `psl_refresh()` therefore makes no request at all while the last
 successful check is inside a courtesy window of at least 24 hours; it returns
 `skipped_recently` without touching the network. If the server advertises longer
-freshness, the window follows it, up to a 30-day cap.
+freshness, the window follows it, up to a 30-day cap. A check up to an hour
+early still goes out, so that a daily job never skips a day.
 
 `force = TRUE` bypasses that local window and nothing else. It is not an
 unconditional download: the request it makes still carries a validator when one
@@ -310,7 +316,7 @@ already stored locally and the message suggests activating it: with
 
 `pslr` installs no scheduler, runs no daemon, and starts no background request.
 If you want a daily or weekly refresh, drive it from a scheduler you already
-have, with a one-line script:
+have, with a one-line script. The machine needs the curl package too:
 
 ```{r, eval = FALSE}
 # refresh-psl.R
@@ -324,10 +330,12 @@ pslr::psl_refresh()
 # or a weekly GitHub Actions / systemd timer / Task Scheduler entry
 ```
 
-Because `psl_refresh()` enforces the courtesy window itself, over-scheduling is
-harmless: extra runs return `skipped_recently` without making a request. Nothing
-is activated unless you pass `activate = TRUE`, so a scheduled refresh stages new
-bytes and leaves it to the next session to pick them up.
+Because `psl_refresh()` enforces the courtesy window itself, extra runs after a
+successful check return `skipped_recently` without making a request. A failed
+check opens no window, so every run asks again until one succeeds: once or twice
+a day is enough. Nothing is activated unless you pass `activate = TRUE`, so a
+scheduled refresh stages new bytes, and a session uses them after
+`psl_use("cache")`.
 
 ### Snapshots, retention, and pruning
 
@@ -437,13 +445,14 @@ suffix_extract("www.example.co.uk", engine = engine)
 An engine holds a compiled matcher backed by a C++ external pointer, which does
 not serialize across R sessions or parallel worker processes: saving and
 reloading an engine, or sending one to a worker, does not carry the matcher.
-This is why engines are described as process-local. To persist or ship an
-engine, record its snapshot descriptor with `psl_version()` and rebuild the
-engine in the target process:
+This is why engines are described as process-local. To use the same list in
+another process, copy the list file and build the engine there. The checksum
+shows that both sides have the same list:
 
 ```{r, eval = FALSE}
-# In the target process, rebuild from a recorded snapshot file:
+# In the target process:
 engine <- psl_engine("path", path = "my_list.dat")
+psl_identity(engine) # the same as in the first process
 ```
 
 ## Reproducibility
@@ -481,19 +490,19 @@ hosts normalized under a different profile.
 * **Hostnames, not URLs.** The query functions accept DNS hostnames. URL-shaped
   input is rejected as invalid; parse the host out of a URL first.
 * **Explicit network only.** Nothing in package load, queries, status, snapshot
-  inventory, reminders, pruning, examples, or tests touches the network. Only
-  `psl_refresh()` does, and only when you call it. It is HTTPS-only, rejects
+  inventory, reminders, or pruning touches the network. Only `psl_refresh()`
+  does, and only when you call it or run its example. It is HTTPS-only, rejects
   embedded credentials, query strings, and downgrade or cross-origin redirects,
   and enforces a source-size ceiling.
-* **Stored URLs stay private.** Source identity is stored under a digest of the
-  request URL rather than under the URL text, and `psl_snapshots()` reports only
-  how *many* sources reference a snapshot, never which.
+* **Stored addresses.** The cache records the address of each list you download.
+  `psl_status()` shows the one of the inspected list, and `psl_snapshots()` the
+  one each list first came from, so leave those columns out before you share the
+  output if an address is private. An address with a login is refused.
 * **The PSL is advisory.** It is a best-effort community list, not an
   authoritative statement of ownership or a security boundary by itself. Treat a
   registrable-domain result as a heuristic for grouping, not proof of control.
-* **Session-global active list.** The active list is per-session global state;
-  there is no per-call list switching. Concurrent per-list queries are out of
-  scope for this release.
+* **Session-global active list.** The active list is per-session global state.
+  Every query uses it unless you pass `engine =`.
 
 ## See also
 

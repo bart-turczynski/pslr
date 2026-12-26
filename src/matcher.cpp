@@ -178,10 +178,13 @@ list psl_match(SEXP matcher, strings hosts, int section_code) {
   const TrieMatcher* m =
       static_cast<const TrieMatcher*>(R_ExternalPtrAddr(matcher));
   // Guard the C boundary: a NULL address means the pointer was never built or
-  // its finalizer already ran (R_ClearExternalPtr). Dereferencing it below
-  // would be undefined behavior, so stop with a clear message instead.
+  // its finalizer already ran (R_ClearExternalPtr), or, for an engine that was
+  // saved or sent to another process, that R did not keep it. Dereferencing it
+  // below would be undefined behavior, so stop with a clear message instead.
   if (m == nullptr) {
-    cpp11::stop("matcher external pointer is NULL (not built or already freed)");
+    cpp11::stop(
+        "This engine was saved or sent to another R process, which does not "
+        "keep its compiled matcher. Build it again there with psl_engine().");
   }
   R_xlen_t n = hosts.size();
   writable::integers ps_depth(n);
