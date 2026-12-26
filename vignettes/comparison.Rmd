@@ -48,7 +48,8 @@ auditable suffix handling. ✅ first-class · ◐ partial/limited · ⚠ with a 
   and pairs with the reproducibility story rather than fighting it.
 - **Freshness reported honestly.** `psl_status()` separates "a check is due"
   from "a newer list was actually observed", and never infers the second from
-  snapshot age. Surveyed libraries report a date or nothing at all.
+  snapshot age. The surveyed libraries report at most a date, a checksum or
+  whether a rule matched.
 - **Snapshots can be diffed.** Because every retained download is an immutable,
   checksummed artifact, `psl_diff()` reports what actually changed between two
   snapshots — canonically, offline, keyed on each rule's logical identity so a
@@ -57,8 +58,9 @@ auditable suffix handling. ✅ first-class · ◐ partial/limited · ⚠ with a 
 - **Strict, policy-driven validation.** URLs, IPv6, dotted-decimal IPv4, and
   malformed labels are rejected; `invalid = "na"` / `"error"` lets you choose
   silent `NA` or a hard stop. Many libraries are deliberately lenient.
-- **Vectorized, `NA`-safe, name-preserving.** Every function operates on a whole
-  character vector — the idiomatic shape for data work in R.
+- **Vectorized and `NA`-safe.** Every query function operates on a whole
+  character vector — the idiomatic shape for data work in R. Those that return a
+  vector keep its names.
 
 ## Trade-offs
 

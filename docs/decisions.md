@@ -28,7 +28,8 @@ criteria.
 
 **Decision.** All Unicode NFC/case normalization, label validation, and
 A-label/U-label conversion is delegated to `punycoder::host_normalize()`.
-`pslr` adds only IPv4-literal rejection and the missing-vs-invalid distinction.
+`pslr` adds only IPv4-literal rejection, the missing-vs-invalid distinction and,
+since 1.3.0, the set of characters allowed after normalization.
 
 **Context.** IDNA is intricate and version-sensitive; duplicating it would risk
 `pslr` and `punycoder` diverging. The dependency DAG is strict:
@@ -39,6 +40,10 @@ dependency, so comparison is apples-to-apples. The normalizer's profile and
 Unicode version become part of result identity (D12) and drive the compatibility
 rebuild (D13). Behavior must not depend on `punycoder`'s process-wide `strict`
 option, and must be identical with or without the optional `libidn2` backend.
+All calls go through `psl_normalize_host()`, which turns the hyphen checks and
+STD3 off, as the WHATWG URL Standard does. Without STD3 punycoder also passes
+characters such as `/`, `:` or a space that it mapped another character to, so
+pslr then allows only `a` to `z`, `0` to `9`, `.`, `-` and `_` (PRD §5.2).
 Ref: `R/canonicalize.R`, `R/parser.R:9`.
 
 ---

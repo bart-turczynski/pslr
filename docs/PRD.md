@@ -135,7 +135,13 @@ The following are invalid host elements:
   ASCII decimal components, each written without leading zeros except `"0"`
   itself and having a numeric value from 0 through 255;
 - labels or total names that fail the canonical normalization/IDNA contract;
-- labels containing forbidden hostname characters.
+- labels containing forbidden hostname characters: after normalization, any
+  other than `a` to `z`, `0` to `9`, `-` and `_`.
+
+Hyphens at the start or end of a label or at its third and fourth place, and
+underscores, are valid, in hosts and in rules. DNS carries them (RFC 2181, 11;
+RFC 8552) and the WHATWG URL Standard accepts them. A label that starts with
+`xn--` and is no valid A-label stays invalid.
 
 `NA_character_` is missing, not invalid.
 
@@ -149,8 +155,8 @@ All query functions have `invalid = c("na", "error")`:
 Wrong argument types, non-scalar option arguments, and unknown option values
 always abort; `invalid` does not suppress programming errors.
 
-The IPv4 predicate applies to the entire input after removing one terminal root
-dot. Thus `"1.2.3.4"` and `"1.2.3.4."` are invalid address literals,
+The IPv4 predicate applies to the entire normalized input after removing one
+terminal root dot, so an address in full-width digits is one too. Thus `"1.2.3.4"` and `"1.2.3.4."` are invalid address literals,
 `"1.2.3.4.example"` is not an address literal, and `"999.1.1.1"` is not IPv4
 and therefore continues through ordinary hostname validation and PSL matching.
 
@@ -416,14 +422,16 @@ psl_cache_prune(keep = 1L)
   filename carries URL text;
 - makes no request at all while the last successful check is inside its courtesy
   window — at least 24 hours, respecting upstream download guidance, extended by
-  advertised server freshness up to a 30-day cap. `force = TRUE` bypasses that
+  advertised server freshness up to a 30-day cap. A check up to an hour early
+  goes out, so that a daily job never skips a day, and a last check in the
+  future opens no window. `force = TRUE` bypasses that
   local window only and still sends a validator when one is usable;
 - sends one conditional GET carrying `If-None-Match` (preferred) or
   `If-Modified-Since`, scoped to the exact URL that issued the validator, and
   makes an unconditional GET only when no validator is usable, a redirect
   invalidates validator scope, or local bytes require repair;
-- enforces a documented maximum decoded byte size, and downloads to a temporary
-  file in binary mode;
+- asks for the list without a content coding, enforces a documented maximum
+  byte size, and downloads to a temporary file in binary mode;
 - validates UTF-8, section markers, rule grammar, conflicting rules, and
   successful canonicalization of every rule before anything references the bytes;
 - warns once and deduplicates exact same-section duplicate rules after
@@ -615,7 +623,8 @@ whose upstream content date is unknown. `psl_status()` replaces it, and
 
 The parser must:
 
-- read UTF-8 without locale-dependent conversion;
+- read UTF-8 without locale-dependent conversion, from the bytes of the file as
+  they are: a compressed file is refused;
 - ignore blank lines and full-line comments;
 - read rule content only up to the first whitespace, per the format spec;
 - recognize official ICANN and PRIVATE boundaries;

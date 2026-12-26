@@ -208,30 +208,96 @@ test_that("a refresh contended by another process regresses nothing", {
   expect_identical(psl_status("cache", now = instant)$checksum, first$checksum)
 })
 
-test_that("a clock that moved backwards cannot regress a source's freshness", {
+test_that("a check is recorded with its own time after the clock went back", {
   local_pslr_clean()
   instant <- acceptance_clock("2026-07-02T00:00:00Z")
   local_fake_transport(list(
     list(headers = c(ETag = "\"v1\""), path = write_test_list()),
     list(status = 304L)
   ))
-  first <- psl_refresh(acceptance_a)
+  psl_refresh(acceptance_a)
 
-  # A second process (or an NTP correction) winds the clock back a day. The
-  # confirmation is real, but publishing its time would move a source timestamp
-  # backwards, which the invariant forbids.
+  # The stored check lies in the future now. Whichever clock was wrong, keeping
+  # that time would leave the source unusable until then (#32).
   again <- withr::with_options(
     list(pslr.clock = function() instant - 86400),
     psl_refresh(acceptance_a, force = TRUE)
   )
 
   expect_identical(again$outcome, "not_modified")
-  expect_identical(again$checked_at, first$checked_at)
+  expect_identical(again$checked_at, "2026-07-01T00:00:00Z")
   record <- psl_read_source_state(acceptance_a)$record
-  expect_identical(record$checked_at, "2026-07-02T00:00:00Z")
-  expect_identical(record$retrieved_at, "2026-07-02T00:00:00Z")
-  # The attempt itself is still recorded, with the time it actually happened.
+  expect_identical(record$checked_at, "2026-07-01T00:00:00Z")
   expect_identical(record$last_attempt_at, "2026-07-01T00:00:00Z")
+  # Nothing was downloaded, so the time of the download stands.
+  expect_identical(record$retrieved_at, "2026-07-02T00:00:00Z")
+})
+
+test_that("a clock that was ahead does not stop later refreshes (#32)", {
+  # Days the clock was ahead of the one that checks later.
+  for (days in c(1, 35, 3650)) {
+    local_pslr_clean()
+    now <- acceptance_clock("2026-07-01T00:00:00Z")
+    transport <- local_fake_transport(list(list(path = write_test_list())))
+    withr::with_options(
+      list(pslr.clock = function() now + days * 86400),
+      psl_refresh(acceptance_a, activate = TRUE)
+    )
+    expect_identical(psl_status(now = now)$state, "unknown")
+    again <- psl_refresh(acceptance_a)
+    expect_identical(request_count(transport), 2L)
+    expect_identical(again$checked_at, "2026-07-01T00:00:00Z")
+    expect_identical(psl_status(now = now)$state, "confirmed_current")
+    expect_identical(psl_refresh(acceptance_a)$outcome, "skipped_recently")
+  }
+})
+
+test_that("a job at the same time each day checks each day (#36)", {
+  local_pslr_clean()
+  local_fake_transport(list(list(path = write_test_list())))
+  starts <- as.POSIXct("2026-07-01 04:30:00", tz = "UTC") +
+    0:4 * 86400 +
+    c(10, 9, 12, 11, 13)
+  outcomes <- vapply(
+    seq_along(starts),
+    function(i) {
+      withr::local_options(pslr.clock = function() starts[i])
+      psl_refresh(acceptance_a)$outcome
+    },
+    character(1L)
+  )
+  expect_identical(outcomes, c("updated", rep("downloaded_unchanged", 4L)))
+})
+
+test_that("what each state advises leads to another state (#36)", {
+  # The server asks for 30 days between checks, the reminder for 7.
+  local_pslr_clean()
+  start <- acceptance_clock("2026-07-01T00:00:00Z")
+  headers <- c("Cache-Control" = "max-age=2592000")
+  same <- list(headers = headers, path = bundled_dat_path())
+  newer <- list(
+    headers = headers,
+    path = write_test_list(
+      header = upstream_header("2030-01-01_00-00-00_UTC", strrep("0a", 20L))
+    )
+  )
+  transport <- local_fake_transport(list(same, same, newer))
+  advised <- function(now) {
+    withr::local_options(pslr.clock = function() now)
+    shown <- paste(format(psl_status()), collapse = " ")
+    call <- regmatches(shown, regexpr("psl_refresh\\([^)]*\\)", shown))
+    eval(str2lang(call))
+    psl_status()$state
+  }
+  expect_identical(psl_status()$state, "never_checked")
+  expect_identical(advised(start), "confirmed_current")
+  later <- start + 9 * 86400
+  expect_identical(psl_status(now = later)$state, "check_due")
+  expect_identical(advised(later), "confirmed_current")
+  later <- later + 9 * 86400
+  expect_identical(advised(later), "update_available")
+  expect_identical(advised(later), "confirmed_current")
+  expect_identical(request_count(transport), 3L)
 })
 
 # ---------------------------------------------------------------------------
@@ -407,8 +473,9 @@ test_that("a cache from before the shipped bundle suggests a refresh", {
     testthat::capture_messages(psl_reminder_attach()),
     collapse = ""
   )
-  # Activating that cache would go back to the older list.
-  expect_match(message, "psl_refresh()", fixed = TRUE)
+  # Activating that cache would go back to the older list, and a bare refresh
+  # would skip a check so soon.
+  expect_match(message, "psl_refresh(force = TRUE)", fixed = TRUE)
   expect_no_match(message, "psl_use", fixed = TRUE)
 })
 

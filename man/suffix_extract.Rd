@@ -59,9 +59,12 @@ Split hosts into subdomain, registrant label, and public suffix
 
 \code{NA} is treated as missing (returns \code{NA}), not invalid. Invalid elements
 include empty or whitespace-only strings, leading or consecutive dots, URL
-syntax, IPv6 addresses, canonical dotted-decimal IPv4 literals, and labels
-that fail hostname/IDNA validation. Wrong argument types and non-scalar or
-unknown option values always abort regardless of \code{invalid}.
+syntax, IPv6 addresses, canonical dotted-decimal IPv4 literals (also in
+full-width digits), and labels that fail hostname/IDNA validation. Hyphens
+anywhere in a label and underscores are accepted, as DNS and the WHATWG URL
+Standard do, so an answer does not mean that the name can be registered.
+Wrong argument types and non-scalar or unknown option values always abort
+regardless of \code{invalid}.
 }
 
 \examples{

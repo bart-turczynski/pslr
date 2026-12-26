@@ -53,13 +53,15 @@ modification time. A copy, a restore from backup, or any tool that rewrites
 timestamps changes mtime but not the fact of when the bytes were received,
 so first retrieval is the only stable order for history.
 
-Pruning runs under the cache's publication lock and removes only complete
-\code{.dat}/\code{.rds} snapshot pairs, so it can never leave a reference pointing at
-bytes that are gone. Snapshot state pslr cannot fully read is treated as a
-reference it cannot see: if any source or selection stream is damaged, or a
-newer pslr wrote anything in the cache in a format this version cannot read,
-nothing is collected at all, and the damage is left visible rather than
-quietly erased.
+Pruning runs under the cache's publication lock and removes a snapshot's two
+files, \code{.dat} and \code{.rds}, together, or the one that is left when the other is
+gone, so it can never leave a reference pointing at bytes that are gone.
+Snapshot state pslr cannot fully read is treated as a reference it cannot
+see: if any source or selection stream is damaged, or a newer pslr wrote
+anything in the cache in a format this version cannot read, no snapshot is
+deleted, and a warning says what to repair.
+Files that an interrupted refresh left behind are deleted once they are 15
+minutes old, by a prune and by the next refresh. They are not in the result.
 Pruning never reads or writes the reminder preference, which is configuration
 and lives outside the cache.
 
@@ -79,9 +81,9 @@ process's detached engine descriptor.
 }
 \examples{
 # Deleting cached snapshots is never a side effect of running an example:
-if (interactive()) {
-  psl_cache_prune() # keep referenced snapshots plus one more
-  psl_cache_prune(keep = 0) # keep only referenced snapshots
+\dontrun{
+psl_cache_prune() # keep referenced snapshots plus one more
+psl_cache_prune(keep = 0) # keep only referenced snapshots
 }
 }
 \seealso{

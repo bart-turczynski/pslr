@@ -44,7 +44,9 @@ error rooted at \code{pslr_refresh_error} instead.
 \description{
 Revalidates the Public Suffix List against its source and publishes any
 changed bytes into the user cache. This is the only function in the package
-that accesses the network, and only when you call it explicitly.
+that accesses the network, and only when you call it explicitly. It needs
+the \pkg{curl} package, which pslr does not install:
+\code{install.packages("curl")}.
 }
 \details{
 A refresh has exactly four successful outcomes:
@@ -65,10 +67,11 @@ references them, and exact same-section duplicates warn once and are
 deduplicated. Publication is append-only: snapshot bytes and their descriptor
 are written before any reference to them, so an interrupted refresh never
 exposes a dangling reference. Refreshes of one source are serialized across
-processes; a second concurrent refresh of the same source makes no request
-and signals a \code{pslr_refresh_busy} error. So does a refresh that was suspended
-for so long, more than 15 minutes, that another process has taken over; it
-saves nothing more. A failed refresh records only a coarse attempt and
+processes: a second one waits up to 10 seconds for the first, then goes on.
+If the first is still running, it makes no request and signals a
+\code{pslr_refresh_busy} error. So does a refresh that was suspended for so long,
+more than 15 minutes, that another process has taken over; it saves nothing
+more. A failed refresh records only a coarse attempt and
 leaves the selected snapshot and the active matcher untouched.
 A refused address is a \code{pslr_refresh_url_policy_error}, and a list that
 cannot be saved a \code{pslr_refresh_publication_error}.

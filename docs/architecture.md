@@ -124,8 +124,9 @@ parse + grammar validation + per-rule canonicalization only — no duplicate
 policy (that is `duplicates.R`), no size or network limits (those are
 `list-sources.R` and `refresh.R`).
 `parse_psl_lines()` (`R/parser.R`) → data.frame with `line, raw, section,
-kind, canonical_rule, canonical_key, labels`; `read_psl_file()`
-(`R/parser.R`) reads a UTF-8 file into it. Errors raise a structured
+kind, canonical_rule, canonical_key, labels`; `parse_psl_bytes()` does the same
+for the bytes of a file, and `read_psl_file()` for a UTF-8 file. Errors raise a
+structured
 `pslr_parse_error` carrying the offending source line
 (`psl_parse_abort()`, `R/parser.R`). The structural markers `*` and `!` are
 parsed as structure and **never** passed to the normalizer.
@@ -201,7 +202,8 @@ file. They read and build, and activate nothing, so `psl_diff()` and
 - `psl_cached_list()` (`R/list-sources.R`) builds every cached list, both for
   `psl_use("cache")` and for `psl_refresh(activate = TRUE)`, so its metadata
   does not depend on how it was activated.
-- `psl_load_source()` (`R/list-sources.R`) reads, checks and parses a list. A
+- `psl_load_source()` (`R/list-sources.R`) reads a list file once, checks and
+  parses those bytes, and returns the rules with the checksum and the size. A
   refresh parses a download once, when it accepts it.
 
 ### `R/refresh.R` — refresh and activation
@@ -212,7 +214,7 @@ The only network access in the package, and only on an explicit `psl_refresh()`.
   URL policy, takes the source lock, runs the state machine, publishes, and
   optionally activates. `...` sits before the two flags so both are named-only.
 - **Transport seam**: `R/http-transport.R` owns the `curl` request, the
-  `pslr/<version>` user agent, timeouts, the 16 MiB decoded-body ceiling, and
+  `pslr/<version>` user agent, timeouts, the 16 MiB size ceiling, and
   header sanitization. It is injected via `getOption("pslr.transport")` — the
   test seam that keeps CI off publicsuffix.org.
 - **Append-only publication**: `R/publication.R` writes snapshot bytes and their

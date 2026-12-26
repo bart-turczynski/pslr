@@ -10,7 +10,11 @@ damaged cache. Read the first section before you upgrade.
 * **Breaking:** a cache last written by pslr 1.1.1 or earlier is no longer read. `psl_refresh()` downloads a current list; after that, `psl_cache_prune()` deletes the old files.
 * **Breaking:** a list with a one-label exception rule, such as `!com`, no longer loads. The official list has none.
 * **Breaking:** `psl_diff()` refuses a rule table with a rule that ends in a dot (`com.`) or a one-label exception (`!com`), as reading a list file does.
-* `psl_use("cache")` and `psl_diff("cache")` stop when the record of the selected list is damaged, instead of using an older list. To repair it, run `psl_refresh()` with the address you used before.
+* If your script calls `psl_use("cache")`, run `psl_refresh()` after you upgrade: your cached list can be older than the bundled one.
+* A host with underscores (`a_b.example.com`), or with hyphens anywhere in a label (`r3---sn-x.example.com`), gets an answer instead of `NA` (WHATWG URL Standard). `NA` is no check for registrable names.
+* An IPv4 address in full-width digits or with ideographic full stops is `NA`, like the same address in ASCII.
+* `psl_use("path")`, `psl_engine("path")` and `psl_diff()` refuse a compressed list file. Decompress it first.
+* `psl_use("cache")` and `psl_diff("bundled", "cache")` stop when the record of the selected list is damaged, instead of using an older list. To repair it, run `psl_refresh()` with the address you used before.
 * `psl_cache_prune()` also deletes files that pslr 1.1.1 or earlier left; their rows in the result have `NA` as `checksum`.
 
 ## New
@@ -26,13 +30,22 @@ damaged cache. Read the first section before you upgrade.
 * `psl_status()` and `psl_snapshots()` show the `content_date` of downloaded lists.
 * `psl_version()$retrieved_at` is the time of the first download of the list, also after `psl_refresh(activate = TRUE)`.
 * For a newer list, `psl_status()` and the reminder suggest `psl_refresh(activate = TRUE)` where `psl_use("cache")` would activate another list, and say when to add the address of its source.
-* Printing some columns of a `psl_status()` result shows them, instead of stopping with an error.
+* Printing some columns of a `psl_status()` result shows them, instead of stopping with an error. So does printing rows with `NA`.
+* `psl_status()` suggests `force = TRUE` when `psl_refresh()` would skip the check because the last one is too recent.
+* `psl_reminder()` does not write a new file when nothing changes, and removes old ones.
 
 ## Refreshing and the cache
 
 * `psl_refresh()` repairs a cached list whose metadata file is damaged.
 * `psl_refresh()` reports a list it cannot save as a `pslr_refresh_publication_error`.
 * `psl_refresh()` and `psl_cache_prune()` name a cache folder they cannot write to at once, instead of a busy error after 10 seconds.
+* `psl_refresh()` checks the size of a downloaded list more strictly.
+* `psl_refresh()` works again after the clock was set back: a last check in the future no longer blocks it.
+* `psl_refresh()` ignores an `ETag` without quotes (RFC 9110, 8.8.3), reads a very large `max-age` as the longest wait (RFC 9111, 1.2.2) and handles responses with trailers.
+* A daily `psl_refresh()` that starts up to an hour early is no longer skipped.
+* `psl_refresh()` and `psl_cache_prune()` delete files that an interrupted refresh left behind, once they are 15 minutes old.
+* `psl_cache_prune()` warns when it deletes no list because a record is damaged or newer, and says what to repair.
+* An error about a busy cache names the lock and says when it expires. A lock that cannot be removed gets its own error, with what to do.
 * An interrupted `psl_refresh()` no longer blocks later refreshes in the same session.
 * `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice.
 * `psl_refresh()` and `psl_cache_prune()` stop with a `pslr_refresh_busy` error when another R session took over the cache, as while the computer slept, instead of overwriting newer results.
@@ -41,6 +54,14 @@ damaged cache. Read the first section before you upgrade.
 * pslr no longer deletes files in another folder when the name of the cache folder contains `[`, `*` or `?`.
 * No error quotes a refused address that may hold a login, such as `user:password@host`, and a cache record with such an address counts as damaged.
 * `psl_reminder()` names `every` in the error when it is above 2147483647 days.
+
+## Queries and list files
+
+* Options such as `section` accept a value that has names or a class; before, such a value could give the answer for another option.
+* `suffix_extract()` and `public_suffix_rule()` accept a character matrix.
+* An engine that was saved or sent to another R process stops with an error that says how to build it again, also for no hosts.
+* A list file may start with a byte order mark, and a folder given as `path` is refused by name.
+* `psl_diff()` names the argument and the rows when a rule table has conflicting or repeated rules.
 
 ## Text encodings
 

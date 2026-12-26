@@ -38,8 +38,9 @@ controls.
 The engine is \strong{process-local}: its compiled matcher is a C++ external
 pointer that does not serialize across R sessions or parallel workers.
 Saving and reloading an engine, or sending one to a worker, does not carry
-the matcher. To persist an engine, serialize its snapshot descriptor and
-rebuild the engine from it in the target process.
+the matcher. To use the same list elsewhere, copy the list file and build
+the engine there with \code{psl_engine("path", path = )}. \code{\link[=psl_identity]{psl_identity()}} gives
+the same checksum on both sides when it is the same list.
 }
 \examples{
 engine <- psl_engine("bundled")
