@@ -482,7 +482,14 @@ local_linked_folder <- function(at, env = parent.frame()) {
   } else {
     file.symlink(folder, at)
   }
-  stopifnot(linked, file.exists(file.path(at, "thesis.txt")))
+  stopifnot(linked)
+  followed <- file.exists(file.path(at, "thesis.txt"))
+  if (.Platform$OS.type == "windows" && !followed) {
+    # Windows can refuse this to a whole session, such as one over SSH.
+    unlink(at, recursive = TRUE)
+    skip("this Windows session does not follow junctions")
+  }
+  stopifnot(followed)
   folder
 }
 
