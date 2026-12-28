@@ -22,7 +22,8 @@
 # lock artifact left behind by a crashed process does not by itself imply
 # ownership: an artifact whose recorded mtime is older than the staleness
 # horizon may be reclaimed once, after which the ordinary exclusive create
-# decides the winner.
+# decides the winner. The age is the difference to a folder created just now in
+# the same place, so that a file server's clock is compared with itself (#43).
 #
 # A holder that was only suspended, by a sleeping laptop for example, cannot
 # know that its lock was reclaimed. So each holder puts a file with a random
@@ -252,6 +253,15 @@ psl_dir_create_problem <- function(path) {
   if (dir.exists(path)) NULL else problem
 }
 
+# The time by the clock that dates the files of the cache: a file server's, if
+# the cache is on one. NA when no folder can be created.
+psl_lock_dir_now <- function() {
+  probe <- tempfile("probe-", tmpdir = psl_lock_dir())
+  on.exit(psl_lock_delete_folder(probe), add = TRUE)
+  suppressWarnings(dir.create(probe))
+  file.mtime(probe)
+}
+
 # Why no lock can be created here at all, or NULL when one can. This asks with a
 # name of its own, so another process that takes or releases the lock at the
 # same moment cannot be mistaken for a folder that cannot be written.
@@ -394,29 +404,13 @@ psl_lock_delete_folder <- function(path) {
 # Delete one file or empty folder. TRUE for the one session that did it.
 psl_lock_delete <- function(path) suppressWarnings(file.remove(path))
 
-# Name of the note about the holder. Older pslr versions write it too, right
-# after they create the folder.
+# Name of the note about the holder that pslr 1.2.2 and earlier write right
+# after they create the folder. This version writes none.
 psl_lock_note <- "owner.rds"
-
-# Record who took a lock, for diagnostics. The file is advisory information only
-# -- nothing trusts it to prove ownership.
-psl_lock_stamp <- function(path) {
-  info <- list(
-    pid = Sys.getpid(),
-    acquired_at = psl_format_time(psl_now()),
-    host = Sys.info()[["nodename"]]
-  )
-  tryCatch(saveRDS(info, file.path(path, psl_lock_note)), error = \(e) NULL)
-  invisible(info)
-}
 
 # Age of an existing lock artifact in seconds, or NA when it cannot be read.
 psl_lock_age <- function(path) {
-  mtime <- file.mtime(path)
-  if (length(mtime) != 1L || is.na(mtime)) {
-    return(NA_real_)
-  }
-  as.numeric(difftime(psl_now(), mtime, units = "secs"))
+  as.numeric(difftime(psl_lock_dir_now(), file.mtime(path), units = "secs"))
 }
 
 # Too old, or dated so far in the future that the clock was wrong when it was
@@ -503,7 +497,6 @@ psl_lock_try_take <- function(name, path) {
   on.exit(if (!taken) psl_lock_release(lock), add = TRUE)
   psl_lock_state$held <- c(psl_lock_state$held, name)
   psl_lock_state$proof[[name]] <- file.path(path, token)
-  psl_lock_stamp(path)
   taken <- TRUE
   lock
 }

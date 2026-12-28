@@ -47,6 +47,7 @@ damaged cache. Read the first section before you upgrade.
 * `psl_refresh()` and `psl_cache_prune()` delete files that an interrupted refresh left behind, once they are 15 minutes old.
 * `psl_cache_prune()` warns when it deletes no list because a record is damaged or newer, and says what to repair.
 * An error about a busy cache names the lock and says when it expires. A lock that cannot be removed gets its own error, with what to do.
+* A computer whose clock is ahead of the file server's no longer takes over a cache lock that is in use.
 * A lock that was taken while the clock was ahead no longer blocks the cache until that day.
 * An interrupted `psl_refresh()` no longer blocks later refreshes in the same session.
 * `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice.

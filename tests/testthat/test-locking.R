@@ -545,6 +545,27 @@ test_that("a lock dated in the future does not hold until then (#30)", {
   psl_lock_release(lock)
 })
 
+test_that("a clock ahead of the file server's takes no live lock (#43)", {
+  local_lock_cache()
+  withr::local_options(
+    pslr.lock_timeout = 0,
+    pslr.clock = \() Sys.time() + 3600
+  )
+  path <- psl_lock_path("publish")
+  dir.create(path, recursive = TRUE)
+  expect_null(psl_lock_acquire("publish"))
+  expect_true(dir.exists(path))
+  # Nothing is left of the folder that told the time.
+  expect_identical(list.files(psl_lock_dir()), "publish.lock")
+})
+
+test_that("a lock holds a token and no note about its holder (#43)", {
+  local_lock_cache()
+  lock <- psl_lock_acquire("publish")
+  expect_identical(list.files(lock$path), lock$token)
+  psl_lock_release(lock)
+})
+
 test_that("a lock keeps what pslr did not write (#30)", {
   local_pslr_clean()
   withr::local_options(pslr.lock_timeout = 0)
@@ -645,11 +666,11 @@ test_that("a link to nothing that cannot be deleted is reported (#30)", {
 
 test_that("a lock whose taking is interrupted is not left held", {
   local_pslr_clean()
-  # Interrupted after the folder exists, before the caller has the handle.
-  with_mocked_bindings(
-    expect_error(psl_with_publish_lock("never"), "interrupted"),
-    psl_lock_stamp = function(...) stop("interrupted")
-  )
+  # Stopped after the folder is signed, before the caller has the handle.
+  lockBinding("proof", psl_lock_state)
+  withr::defer(unlockBinding("proof", psl_lock_state))
+  expect_error(psl_with_publish_lock("never"), "locked binding")
+  unlockBinding("proof", psl_lock_state)
   expect_false(dir.exists(psl_lock_path(psl_publish_lock_name)))
   expect_identical(psl_with_publish_lock("again"), "again")
 })
