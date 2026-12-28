@@ -13,7 +13,7 @@
 # same SHA, in one merge request: .fleet-ci/VERSION must equal `ref:`.
 include:
   - project: bart-turczynski/fleet-ci
-    ref: 949421cd4e45667d734218a1cb98e22b57b241d0
+    ref: 88e984f279c0bb5a64123276e7ada0c1a027592d
     file: templates/r-package.yml
 
 variables:
@@ -50,12 +50,15 @@ variables:
 # ASAN refuses; the real load happens under LD_PRELOAD. detect_leaks=0
 # because R itself is not instrumented, so leak reports would be R's
 # allocations. The instrumented install goes to its own library, never the
-# run library. The valgrind leg stays local (`tools/verify.sh sanitize`).
+# run library. The tests run in one process, as in t2-sanitizers: testthat
+# ends its worker processes itself, so a report of one could get lost. The
+# valgrind leg stays local (`tools/verify.sh sanitize`).
 x-sanitizers-gcc:
   extends: .t2-job
   image: $FLEET_RELEASE_IMAGE
   variables:
     NOT_CRAN: "true"
+    TESTTHAT_PARALLEL: "false"
   before_script:
     - !reference [.fleet-r, before_script]
   script:

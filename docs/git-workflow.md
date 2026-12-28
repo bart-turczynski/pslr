@@ -97,7 +97,8 @@ hook names first.
 dispatches to the maintainer's own GitHub Actions runners and needs a GitHub
 repository, which the account suspension removed. It runs two Docker legs, each
 building the package from a copy of the tree so instrumented objects never reach
-the working directory:
+the working directory. Both run the tests in one process
+(`TESTTHAT_PARALLEL=false`), since valgrind doesn't follow testthat's workers:
 
 1. **ASAN + UBSAN.** `-fsanitize=address,undefined` with
    `-fno-sanitize-recover=all`, so undefined behavior aborts instead of printing

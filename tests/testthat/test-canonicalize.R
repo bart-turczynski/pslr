@@ -136,6 +136,27 @@ test_that("invalid = \"error\" reports the first invalid one-based index", {
   )
 })
 
+test_that("a missing host and the host \"NA\" stay apart in any order", {
+  hosts <- c(NA, "NA", "\u00e9.com")
+  suffix <- c(NA, "na", "com")
+  is_suffix <- c(NA, TRUE, FALSE)
+  domain <- c(NA, NA, "xn--9ca.com")
+  orders <- list(1:3, c(1, 3, 2), c(2, 1, 3), c(2, 3, 1), c(3, 1, 2), 3:1)
+  for (i in orders) {
+    x <- hosts[i]
+    info <- toString(i)
+    expect_identical(public_suffix(x), suffix[i], info = info)
+    expect_identical(is_public_suffix(x), is_suffix[i], info = info)
+    expect_identical(
+      registrable_domain(x, invalid = "error"),
+      domain[i],
+      info = info
+    )
+    expect_identical(suffix_extract(x)$suffix, suffix[i], info = info)
+    expect_identical(public_suffix_rule(x)$rule, suffix[i], info = info)
+  }
+})
+
 test_that("the error-message helper renders NA and truncates long values", {
   # An NA element collapses to the literal "NA" rather than propagating.
   expect_identical(trunc_for_msg(NA_character_), "NA")

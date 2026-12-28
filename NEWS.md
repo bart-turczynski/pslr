@@ -42,10 +42,12 @@ damaged cache. Read the first section before you upgrade.
 * `psl_refresh()` checks the size of a downloaded list more strictly.
 * `psl_refresh()` works again after the clock was set back: a last check in the future no longer blocks it.
 * `psl_refresh()` ignores an `ETag` without quotes (RFC 9110, 8.8.3), reads a very large `max-age` as the longest wait (RFC 9111, 1.2.2) and handles responses with trailers.
+* On every supported version of R, `psl_refresh(url, TRUE)` says that only `url` can go without a name.
 * A daily `psl_refresh()` that starts up to an hour early is no longer skipped.
 * `psl_refresh()` and `psl_cache_prune()` delete files that an interrupted refresh left behind, once they are 15 minutes old.
 * `psl_cache_prune()` warns when it deletes no list because a record is damaged or newer, and says what to repair.
 * An error about a busy cache names the lock and says when it expires. A lock that cannot be removed gets its own error, with what to do.
+* A computer whose clock is ahead of the file server's no longer takes over a cache lock that is in use.
 * A lock that was taken while the clock was ahead no longer blocks the cache until that day.
 * An interrupted `psl_refresh()` no longer blocks later refreshes in the same session.
 * `psl_refresh(activate = TRUE)` parses a downloaded list once instead of twice.
@@ -59,6 +61,7 @@ damaged cache. Read the first section before you upgrade.
 ## Queries and list files
 
 * Options such as `section` accept a value that has names or a class; before, such a value could give the answer for another option.
+* On every supported version of R, the query functions keep a missing host apart from the host `NA`.
 * `suffix_extract()` and `public_suffix_rule()` accept a character matrix.
 * An engine that was saved or sent to another R process stops with an error that says how to build it again, also for no hosts.
 * A list file may start with a byte order mark, and a folder given as `path` is refused by name.

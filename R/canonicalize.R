@@ -144,8 +144,12 @@ psl_normalize_host <- function(x) {
 }
 
 psl_normalize_unique_hosts <- function(domain) {
-  uniq <- unique(domain)
-  idx <- match(domain, uniq)
+  # Only hosts that are present are looked up, so a missing one and the host
+  # "NA" stay apart on every version of R. The results of a missing one are NA.
+  present <- which(!is.na(domain))
+  uniq <- unique(domain[present])
+  idx <- rep(NA_integer_, length(domain))
+  idx[present] <- match(domain[present], uniq)
   normalized <- psl_normalize_host(uniq)
   # Asked of the normalized text, because an address can also be written with
   # full-width digits or an ideographic full stop. The WHATWG URL Standard looks
@@ -225,8 +229,7 @@ psl_canonicalize <- function(domain, invalid = "na") {
   # `punycoder` canonicalization (and IPv4-literal check) regardless of its
   # multiplicity (PRD s8.2, s11.4). The matcher layer separately deduplicates
   # the C++ matching call, so the per-duplicate cost of both crossings is
-  # avoided. `match()` maps each input back to its unique representative, with
-  # `NA` matching the single retained `NA`.
+  # avoided. `match()` maps each input back to its unique representative.
   norm <- psl_normalize_unique_hosts(domain)
   bad <- !is_missing & (is.na(norm$normalized) | norm$ipv4)
   out$status[bad] <- "invalid"

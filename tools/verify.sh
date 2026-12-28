@@ -81,6 +81,9 @@ sanitize_deps='
   Rscript -e ".libPaths(\"/rlib\"); pak::pak(\"testthat\", lib = \"/rlib\")"
 '
 
+# Both legs run the tests in one process (TESTTHAT_PARALLEL=false): valgrind
+# doesn't follow testthat's worker processes, so it would check nothing there.
+#
 # Dynamic analysis of the C++ matcher: the coverage that .github/workflows/
 # rhub.yaml used to provide (PSLR-avwlybsw).
 #
@@ -105,6 +108,7 @@ run_sanitize() {
     -v "$repo_root:/pkg:ro" \
     -v "pslr-rlib-asan-${sanitize_version}:/rlib" \
     -e R_LIBS=/rlib \
+    -e TESTTHAT_PARALLEL=false \
     "rocker/r-ver:${sanitize_version}" \
     bash -c '
       set -eu
@@ -143,6 +147,7 @@ run_sanitize() {
     -v "$repo_root:/pkg:ro" \
     -v "pslr-rlib-valgrind-${sanitize_version}:/rlib" \
     -e R_LIBS=/rlib \
+    -e TESTTHAT_PARALLEL=false \
     "rocker/r-ver:${sanitize_version}" \
     bash -c '
       set -eu

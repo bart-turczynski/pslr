@@ -13,6 +13,8 @@ Follow the tidyverse [style guide](https://style.tidyverse.org) and
 - Load for interactive work: `devtools::load_all()` (or `pkgload::load_all()`).
 - Run tests: `testthat::test_local(reporter = "check")`; a single file with
   `testthat::test_local(filter = "matcher")` (matches `test-matcher.R`).
+  Test files run in two processes by default; `TESTTHAT_PARALLEL=false` runs them in one,
+  as code that traces functions or loads the source package itself needs.
 - Regenerate docs: `devtools::document()` — rebuilds `man/` and `NAMESPACE` from
   the roxygen comments in `R/`.
 - After changing any `[[cpp11::register]]` signature in `src/`, run
