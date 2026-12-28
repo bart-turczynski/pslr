@@ -455,7 +455,9 @@ psl_activate_path <- function(path) {
 #' @details
 #' A custom path is held to the same runtime duplicate policy as
 #' [psl_refresh()]: exact same-section duplicates warn once and are
-#' deduplicated, while conflicting rule kinds for the same labels are fatal.
+#' deduplicated, while a name and its own exception (`example.com` and
+#' `!example.com`) in one section are fatal. A wildcard may stand beside either
+#' of them: `*.example.com` is about the names below `example.com`.
 #' Cache and custom-path sources are read in source form and indexed under the
 #' runtime normalizer; they never reuse the bundled generated index.
 #'

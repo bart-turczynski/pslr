@@ -511,3 +511,65 @@ test_that("psl_diff() collapses the same labels in both sections", {
   expect_equal(shared$old_section, "icann, private")
   expect_equal(shared$old_rule, "shared.com, shared.com")
 })
+
+# ---------------------------------------------------------------------------
+# Two rules for one name in one section
+# ---------------------------------------------------------------------------
+
+test_that("psl_diff() shows a name beside its wildcard as one row (#49)", {
+  none <- write_diff_list(private = "example.com")
+  for (first in c("foo.com", "!foo.com")) {
+    pair <- c(first, "*.foo.com")
+    d <- psl_diff(none, write_diff_list(private = c("example.com", pair)))
+    expect_diff_schema(d)
+    expect_identical(d$change, "added")
+    expect_identical(d$rule, "foo.com")
+    expect_identical(d$new_rule, toString(pair))
+    kind <- if (first == "foo.com") "normal" else "exception"
+    expect_identical(d$new_kind, paste0(kind, ", wildcard"))
+    expect_identical(d$new_section, "private, private")
+  }
+})
+
+test_that("psl_diff() ignores the line order of such a pair (#49)", {
+  for (first in c("foo.com", "!foo.com")) {
+    pair <- c(first, "*.foo.com")
+    one <- write_diff_list(private = pair)
+    other <- write_diff_list(private = rev(pair))
+    expect_identical(nrow(psl_diff(one, other)), 0L)
+
+    alone <- write_diff_list(private = first)
+    forth <- psl_diff(alone, one)
+    expect_identical(forth$change, "changed")
+    expect_identical(forth$old_rule, first)
+    expect_identical(forth$new_rule, toString(pair))
+    # The provenance names the files, which do differ.
+    expect_equal(
+      forth,
+      psl_diff(alone, other),
+      ignore_attr = c("old_version", "new_version")
+    )
+  }
+})
+
+test_that("psl_diff() reads such a pair from a rule table (#49)", {
+  local_pslr_clean()
+  path <- write_diff_list(icann = c("com", "*.foo.com", "foo.com"))
+  psl_use("path", path = path)
+  expect_identical(nrow(psl_diff(psl_rules(), path)), 0L)
+  expect_identical(nrow(psl_diff(psl_rules()[4:1, ], path)), 0L)
+})
+
+test_that("psl_diff() keeps the sections of such a pair apart (#49)", {
+  # The same three rules' texts, with the wildcard in another section.
+  icann <- write_diff_list(icann = c("foo.com", "*.foo.com"))
+  split <- write_diff_list(
+    icann = "foo.com",
+    private = c("example.com", "*.foo.com")
+  )
+  d <- psl_diff(icann, split)
+  expect_identical(d$change, "changed")
+  expect_identical(d$old_rule, d$new_rule)
+  expect_identical(d$old_section, "icann, icann")
+  expect_identical(d$new_section, "icann, private")
+})

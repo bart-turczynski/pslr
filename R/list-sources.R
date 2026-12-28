@@ -12,10 +12,11 @@
 
 # Validate, parse, and index a PSL source file under the runtime normalizer.
 # Enforces the size ceiling, applies the lenient runtime duplicate policy (warn
-# and deduplicate exact same-section duplicates; conflicting kinds are fatal),
-# and requires both official sections (PRD s7.4, s8.1). Returns the rule table
-# with the checksum and size of the bytes it was parsed from. The file is read
-# once, so all three describe one list even when the file is replaced meanwhile.
+# and deduplicate exact same-section duplicates; `foo.com` with `!foo.com` is
+# fatal), and requires both official sections (PRD s7.4, s8.1). Returns the rule
+# table with the checksum and size of the bytes it was parsed from. The file is
+# read once, so all three describe one list even when the file is replaced
+# meanwhile.
 psl_load_source <- function(path, what = "list") {
   size <- file.size(path)
   if (is.na(size)) {

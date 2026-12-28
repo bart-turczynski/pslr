@@ -232,18 +232,21 @@ psl_diff_resolved <- function(snapshot) {
 # Reduce one snapshot's rules to parallel vectors keyed by logical identity, in
 # a locale-independent order.
 #
-# Within one section the duplicate policy guarantees at most one rule per
-# identity, so the common case is one row per identity and the vectors are just
-# a reordering. Section membership is deliberately NOT part of the identity --
-# an ICANN/PRIVATE move has to surface as `changed`, not as an unrelated
-# add/remove pair -- so a list that legally carries the same labels in BOTH
-# sections contributes two rules under one identity. Those collapse into one
-# entry whose values are joined in ICANN-then-PRIVATE order, which keeps the
-# result exactly one row per identity.
+# The common case is one rule per identity, where the vectors are just a
+# reordering. An identity can have more, in two ways. Section membership is
+# deliberately NOT part of it -- an ICANN/PRIVATE move has to surface as
+# `changed`, not as an unrelated add/remove pair -- so the same labels may stand
+# in BOTH sections. And within one section the duplicate policy lets a wildcard
+# stand beside the rule for its own name (`foo.com` and `*.foo.com`). Such rules
+# collapse into one entry, which keeps the result exactly one row per identity.
+# Its values are joined ICANN before PRIVATE, and the wildcard last within a
+# section. No two rules of an identity tie on both, so the order of the source
+# lines never shows.
 psl_diff_side <- function(rules) {
   ord <- order(
     rules$canonical_key,
     match(rules$section, c("icann", "private")),
+    rules$kind == "wildcard",
     method = "radix"
   )
   side <- list(
@@ -351,19 +354,26 @@ psl_diff_frame <- function(old, new) {
 #' Identities that exist in both snapshots in the same state are not reported.
 #' Section membership is a compared attribute rather than part of the identity,
 #' so a rule moving between the ICANN and PRIVATE sections is one `changed` row
-#' rather than an unrelated `removed`/`added` pair. A list may legally carry the
-#' same labels once in each section; such rules collapse into the single row for
-#' their identity, with the values of that side joined in ICANN-then-PRIVATE
-#' order.
+#' rather than an unrelated `removed`/`added` pair.
+#'
+#' A list may hold several rules with one identity: the same labels in each
+#' section, or a name and its wildcard (`example.com` and `*.example.com`) in
+#' one. Such rules collapse into the single row for their identity. The values
+#' of that side are joined with commas, ICANN before PRIVATE and the wildcard
+#' last within a section, whatever the order of the source lines. So adding
+#' `*.example.com` beside `example.com` is a `changed` row, with
+#' `"example.com, *.example.com"` as its `new_rule`.
 #'
 #' @return A base [data.frame] with one row per changed logical identity,
 #'   ordered by that identity, and columns, in order: `change` (`"added"`,
 #'   `"removed"`, or `"changed"`), `rule` (the logical identity), `old_rule` and
 #'   `new_rule` (canonical rule text including any `*.` or `!` marker),
 #'   `old_kind` and `new_kind` (`"normal"`, `"wildcard"`, or `"exception"`), and
-#'   `old_section` and `new_section` (`"icann"` or `"private"`). Every field
-#'   belonging to a side the identity is absent from is `NA`. Two snapshots that
-#'   agree return the same columns and types with zero rows.
+#'   `old_section` and `new_section` (`"icann"` or `"private"`). Where a side
+#'   has several rules for the identity, its fields hold one value for each
+#'   rule, joined with commas. Every field belonging to a side the identity is
+#'   absent from is `NA`. Two snapshots that agree return the same columns and
+#'   types with zero rows.
 #'
 #'   Provenance is attached as the attributes `old_version` and `new_version`,
 #'   each a one-row [psl_version()] frame describing that side's snapshot, or

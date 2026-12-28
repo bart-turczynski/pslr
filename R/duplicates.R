@@ -3,8 +3,10 @@
 # Consumes the validated rule table from `parse_psl_lines()` and enforces the
 # duplicate / conflict rules, which differ by trust boundary:
 #
-#   * conflicting rule kinds for the same canonical labels within one section
-#     are fatal in every mode;
+#   * a name listed both as a rule and as its own exception (`foo.com` and
+#     `!foo.com`) within one section is a conflict, fatal in every mode;
+#   * a wildcard conflicts with neither: `*.foo.com` is about the names below
+#     `foo.com`, so it may stand beside `foo.com` or `!foo.com`;
 #   * exact same-section duplicates are fatal in the maintainer build pipeline
 #     ("strict") so upstream anomalies are reviewed before release, but warn
 #     once and deduplicate (retaining the first source occurrence) at runtime
@@ -14,9 +16,11 @@
 
 #' Apply the duplicate / conflict policy to a parsed rule table
 #'
-#' Internal. Detects conflicting rule kinds (fatal in all modes) and exact
-#' same-section duplicates (fatal under `"strict"`, warn-and-deduplicate under
-#' `"lenient"`). Cross-section duplicates are always permitted.
+#' Internal. Detects a normal and an exception rule for one name in one section
+#' (fatal in all modes) and exact same-section duplicates (fatal under
+#' `"strict"`, warn-and-deduplicate under `"lenient"`). A wildcard rule may
+#' share its section with either kind for the name after its `*.`, and
+#' cross-section duplicates are always permitted.
 #'
 #' @param rules A rule table as returned by `parse_psl_lines()`.
 #' @param mode `"strict"` for the maintainer build pipeline; `"lenient"` for
@@ -56,19 +60,19 @@ apply_duplicate_policy <- function(
   rules
 }
 
-# Abort if any (section, canonical_key) group carries more than one rule kind.
+# Abort if any (section, canonical_key) group holds both a normal and an
+# exception rule: one says the name is a public suffix, the other that it isn't.
+# Wildcards are left out, of the check and of the message.
 psl_check_conflicts <- function(rules, conflict_group, unit) {
-  kinds_by_group <- split(rules$kind, conflict_group)
-  conflicted <- vapply(
-    kinds_by_group,
-    function(k) length(unique(k)) > 1L,
-    logical(1)
-  )
+  normal <- conflict_group[rules$kind == "normal"]
+  exception <- conflict_group[rules$kind == "exception"]
+  conflicted <- rules$kind != "wildcard" &
+    conflict_group %in% intersect(normal, exception)
   if (!any(conflicted)) {
     return(invisible())
   }
-  group <- names(conflicted)[conflicted][1]
-  idx <- which(conflict_group == group)
+  group <- conflict_group[conflicted][1]
+  idx <- which(conflicted & conflict_group == group)
   psl_parse_abort(
     sprintf(
       "conflicting rule kinds for '%s' in the %s section (%ss %s): %s",

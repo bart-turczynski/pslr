@@ -25,9 +25,11 @@ ordered by that identity, and columns, in order: \code{change} (\code{"added"},
 \code{"removed"}, or \code{"changed"}), \code{rule} (the logical identity), \code{old_rule} and
 \code{new_rule} (canonical rule text including any \verb{*.} or \code{!} marker),
 \code{old_kind} and \code{new_kind} (\code{"normal"}, \code{"wildcard"}, or \code{"exception"}), and
-\code{old_section} and \code{new_section} (\code{"icann"} or \code{"private"}). Every field
-belonging to a side the identity is absent from is \code{NA}. Two snapshots that
-agree return the same columns and types with zero rows.
+\code{old_section} and \code{new_section} (\code{"icann"} or \code{"private"}). Where a side
+has several rules for the identity, its fields hold one value for each
+rule, joined with commas. Every field belonging to a side the identity is
+absent from is \code{NA}. Two snapshots that agree return the same columns and
+types with zero rows.
 
 Provenance is attached as the attributes \code{old_version} and \code{new_version},
 each a one-row \code{\link[=psl_version]{psl_version()}} frame describing that side's snapshot, or
@@ -75,10 +77,15 @@ or its ICANN/PRIVATE section differs.}
 Identities that exist in both snapshots in the same state are not reported.
 Section membership is a compared attribute rather than part of the identity,
 so a rule moving between the ICANN and PRIVATE sections is one \code{changed} row
-rather than an unrelated \code{removed}/\code{added} pair. A list may legally carry the
-same labels once in each section; such rules collapse into the single row for
-their identity, with the values of that side joined in ICANN-then-PRIVATE
-order.
+rather than an unrelated \code{removed}/\code{added} pair.
+
+A list may hold several rules with one identity: the same labels in each
+section, or a name and its wildcard (\code{example.com} and \verb{*.example.com}) in
+one. Such rules collapse into the single row for their identity. The values
+of that side are joined with commas, ICANN before PRIVATE and the wildcard
+last within a section, whatever the order of the source lines. So adding
+\verb{*.example.com} beside \code{example.com} is a \code{changed} row, with
+\code{"example.com, *.example.com"} as its \code{new_rule}.
 }
 
 \examples{

@@ -118,6 +118,75 @@ test_that("synthetic matcher selects the prevailing rule by value", {
   )
 })
 
+# ---- two rules for one name in one section (#49) -----------------------------
+
+# The published algorithm, written from its text and by brute force: compare
+# the host with every rule, let an exception win, then the rule with the most
+# labels, then `*`.
+published_answer <- function(rules, host) {
+  host <- strsplit(host, ".", fixed = TRUE)[[1L]]
+  labels <- strsplit(sub("^!", "", rules), ".", fixed = TRUE)
+  matches <- vapply(
+    labels,
+    function(rule) {
+      tail <- utils::tail(host, length(rule))
+      length(rule) <= length(host) && all(rule == "*" | rule == tail)
+    },
+    logical(1L)
+  )
+  exception <- matches & startsWith(rules, "!")
+  n <- if (any(exception)) {
+    max(lengths(labels)[exception]) - 1L
+  } else {
+    max(1L, lengths(labels)[matches])
+  }
+  paste(utils::tail(host, n), collapse = ".")
+}
+
+test_that("a name beside its wildcard gets the published answers (#49)", {
+  hosts <- c("com", "foo.com", "a.foo.com", "b.a.foo.com", "bar.com", "x.net")
+  pairs <- list(c("foo.com", "*.foo.com"), c("!foo.com", "*.foo.com"))
+  expected <- list(
+    c("com", "foo.com", "a.foo.com", "a.foo.com", "com", "net"),
+    c("com", "com", "com", "com", "com", "net")
+  )
+  rule <- list(
+    c("com", "foo.com", "*.foo.com", "*.foo.com", "com", "*"),
+    c("com", "!foo.com", "!foo.com", "!foo.com", "com", "*")
+  )
+  for (i in seq_along(pairs)) {
+    for (pair in list(pairs[[i]], rev(pairs[[i]]))) {
+      path <- write_test_list(pair)
+      engine <- expect_silent(psl_engine("path", path = path))
+      for (section in c("all", "icann")) {
+        out <- public_suffix_rule(hosts, section = section, engine = engine)
+        expect_identical(out$public_suffix_ascii, expected[[i]])
+        expect_identical(out$rule, rule[[i]])
+      }
+      expect_identical(
+        unname(vapply(hosts, published_answer, "", rules = c("com", pair))),
+        expected[[i]]
+      )
+      expect_identical(
+        is_public_suffix("foo.com", engine = engine),
+        !startsWith(pairs[[i]][[1L]], "!")
+      )
+    }
+  }
+})
+
+test_that("psl_rules() lists both rules of such a pair (#49)", {
+  local_pslr_clean()
+  psl_use("path", path = write_test_list(c("*.foo.com", "foo.com")))
+  rules <- psl_rules("icann")
+  expect_identical(
+    rules$canonical_rule,
+    c("com", "co.uk", "*.foo.com", "foo.com")
+  )
+  expect_identical(rules$kind, c("normal", "normal", "wildcard", "normal"))
+  expect_identical(rules$labels, c(1L, 2L, 3L, 2L))
+})
+
 # ---- C++ boundary validation (PSLR-sfppglqs) -------------------------------
 
 test_that("psl_build_matcher validates its parallel-vector inputs", {

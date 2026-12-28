@@ -80,18 +80,67 @@ test_that("lenient mode warns once and keeps the first occurrence", {
   expect_identical(rownames(out), c("1", "2"))
 })
 
-test_that("conflicting rule kinds for the same labels are fatal in all modes", {
-  # 'com' as both a normal rule and a wildcard parent share canonical_key 'com'.
+test_that("a name and its wildcard may share a section in both modes (#49)", {
+  # '*.foo.com' has the canonical key 'foo.com', like the rule beside it.
+  wildcard <- rule(3, "icann", "wildcard", "*.foo.com", "foo.com", 3)
+  exception <- rule(2, "icann", "exception", "!foo.com", "foo.com", 2)
+  for (beside in list(normal(2, "icann", "foo.com"), exception)) {
+    for (rules in list(
+      make_rules(beside, wildcard),
+      make_rules(wildcard, beside)
+    )) {
+      for (mode in c("strict", "lenient")) {
+        out <- expect_silent(apply_duplicate_policy(rules, mode))
+        expect_identical(out, rules)
+      }
+    }
+  }
+})
+
+test_that("a repeated half of such a pair is still a duplicate (#49)", {
   rules <- make_rules(
-    normal(2, "icann", "com"),
-    rule(3, "icann", "wildcard", "*.com", "com", 2)
+    normal(2, "icann", "foo.com"),
+    rule(3, "icann", "wildcard", "*.foo.com", "foo.com", 3),
+    rule(4, "icann", "wildcard", "*.foo.com", "foo.com", 3)
   )
   expect_error(
     apply_duplicate_policy(rules, "strict"),
+    "duplicate rule '*.foo.com' in the icann section (first seen at line 3)",
+    fixed = TRUE,
     class = "pslr_parse_error"
+  )
+  expect_warning(
+    out <- apply_duplicate_policy(rules, "lenient"),
+    "dropped 1 duplicate"
+  )
+  expect_identical(out$line, 2:3)
+})
+
+test_that("a name with its own exception is fatal in all modes", {
+  rules <- make_rules(
+    normal(2, "icann", "foo.com"),
+    rule(3, "icann", "exception", "!foo.com", "foo.com", 2)
+  )
+  for (mode in c("strict", "lenient")) {
+    expect_error(
+      apply_duplicate_policy(rules, mode),
+      "'foo.com' in the icann section (lines 2, 3): normal vs exception",
+      fixed = TRUE,
+      class = "pslr_parse_error"
+    )
+  }
+})
+
+test_that("a wildcard beside a conflict neither hides nor joins it (#49)", {
+  rules <- make_rules(
+    rule(2, "icann", "wildcard", "*.foo.com", "foo.com", 3),
+    rule(3, "icann", "exception", "!foo.com", "foo.com", 2),
+    normal(4, "icann", "foo.com")
   )
   expect_error(
     apply_duplicate_policy(rules, "lenient"),
+    "'foo.com' in the icann section (lines 3, 4): exception vs normal",
+    fixed = TRUE,
     class = "pslr_parse_error"
   )
 })
@@ -99,8 +148,8 @@ test_that("conflicting rule kinds for the same labels are fatal in all modes", {
 test_that("conflict detection is per-section, not cross-section", {
   # Same labels, different kinds, but in different sections -> not a conflict.
   rules <- make_rules(
-    normal(2, "icann", "com"),
-    rule(6, "private", "wildcard", "*.com", "com", 2)
+    normal(2, "icann", "foo.com"),
+    rule(6, "private", "exception", "!foo.com", "foo.com", 2)
   )
   out <- expect_silent(apply_duplicate_policy(rules, "strict"))
   expect_identical(nrow(out), 2L)
@@ -120,21 +169,22 @@ test_that("conflict is reported before deduplication", {
   # A set containing both a conflict and an exact duplicate errors on the
   # conflict regardless of mode.
   rules <- make_rules(
-    normal(2, "icann", "com"),
-    rule(3, "icann", "wildcard", "*.com", "com", 2),
+    normal(2, "icann", "foo.com"),
+    rule(3, "icann", "exception", "!foo.com", "foo.com", 2),
     normal(5, "icann", "net"),
     normal(7, "icann", "net")
   )
   expect_error(
     apply_duplicate_policy(rules, "lenient"),
+    "conflicting rule kinds",
     class = "pslr_parse_error"
   )
 })
 
 test_that("the conflict error carries the first offending line", {
   rules <- make_rules(
-    normal(2, "icann", "com"),
-    rule(4, "icann", "wildcard", "*.com", "com", 2)
+    normal(2, "icann", "foo.com"),
+    rule(4, "icann", "exception", "!foo.com", "foo.com", 2)
   )
   err <- tryCatch(
     apply_duplicate_policy(rules, "strict"),

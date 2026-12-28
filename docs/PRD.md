@@ -474,7 +474,7 @@ psl_cache_prune(keep = 1L)
 
 `psl_use("path")` applies the same runtime duplicate policy as
 `psl_refresh()`: exact same-section duplicates warn and deduplicate, while
-conflicting rule kinds are fatal.
+conflicting rules (§8.1) are fatal.
 
 Custom path files must contain exactly one complete ICANN section and one
 complete PRIVATE section using official markers. Supporting unsectioned custom
@@ -647,8 +647,12 @@ Duplicate policy depends on trust boundary:
 - runtime refreshes and custom path loads warn once and deduplicate exact
   same-section duplicates, retaining the first source occurrence, so a benign
   upstream duplication cannot indefinitely block refresh; and
-- conflicting rule kinds for the same canonical labels within one section are
-  rejected in every mode.
+- a normal and an exception rule for the same canonical labels within one
+  section (`foo.com` and `!foo.com`) conflict and are rejected in every mode.
+
+A wildcard rule conflicts with neither. `foo.com` and `*.foo.com`, or `!foo.com`
+and `*.foo.com`, may share a section and load in every mode without a warning,
+because the published algorithm (§6) gives every host one answer for them.
 
 The same rule may appear once in each section because section membership is
 part of its identity.
@@ -814,8 +818,9 @@ Version 1 is releasable only when all criteria below pass.
   zero-length and all-invalid input.
 - Parser tests cover malformed markers, invalid wildcards, invalid exceptions,
   strict build-time duplicate rejection, runtime warn-and-deduplicate behavior,
-  same-section conflicts, permitted cross-section duplicates, bad UTF-8,
-  inline whitespace/comments, and canonicalization failures.
+  same-section conflicts, a name beside its wildcard in one section, permitted
+  cross-section duplicates, bad UTF-8, inline whitespace/comments, and
+  canonicalization failures.
 - Terminal-dot behavior has direct package tests; passing upstream vectors is
   not treated as evidence for this package-specific contract.
 

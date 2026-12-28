@@ -18,7 +18,7 @@ note** (new submission + the `Remotes` field; see `cran-comments.md`).
 | NFC-equivalent Unicode inputs give equal results | `test-query.R` (precomposed vs decomposed é) |
 | Mixed case, single label, NA, zero-length, invalid labels, IPv4, IPv6, URL-shaped, empty labels | `test-canonicalize.R`, `test-query.R` |
 | `suffix_extract()` / `public_suffix_rule()` schema, types, counts, NA propagation, zero-length, all-invalid | `test-extract.R` |
-| Parser: malformed markers, invalid wildcards/exceptions, strict duplicate rejection, runtime warn-and-dedup, same-section conflicts, permitted cross-section duplicates, bad UTF-8, inline whitespace/comments, canonicalization failures | `test-parser.R`, `test-duplicates.R` |
+| Parser: malformed markers, invalid wildcards/exceptions, strict duplicate rejection, runtime warn-and-dedup, same-section conflicts, a name beside its wildcard, permitted cross-section duplicates, bad UTF-8, inline whitespace/comments, canonicalization failures | `test-parser.R`, `test-duplicates.R` |
 | Terminal-dot behavior has direct package tests (not relying on upstream vectors) | `test-canonicalize.R`, `test-query.R` |
 
 ## §11.2 Dependency portability
