@@ -74,6 +74,12 @@ test_that("force/activate are named-only", {
     "`activate` and `force`",
     fixed = TRUE
   )
+  # Both at once: the message names the misspelled one only.
+  mixed <- expect_error(
+    psl_refresh("https://psl.example/list.dat", TRUE, activte = TRUE),
+    "unknown argument"
+  )
+  expect_match(conditionMessage(mixed), "(s): activte. ", fixed = TRUE)
   expect_identical(request_count(transport), 0L)
 })
 

@@ -313,8 +313,9 @@ psl_check_refresh_dots <- function(...) {
   if (!...length()) {
     return(invisible(NULL))
   }
+  # The name of an unnamed argument is NA on R 4.1.0, and "" or no name later.
   named <- ...names()
-  unknown <- if (is.null(named)) character(0) else named[nzchar(named)]
+  unknown <- named[!is.na(named) & nzchar(named)]
   detail <- if (length(unknown)) {
     sprintf("`psl_refresh()` got unknown argument(s): %s.", toString(unknown))
   } else {

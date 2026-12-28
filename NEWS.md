@@ -42,6 +42,7 @@ damaged cache. Read the first section before you upgrade.
 * `psl_refresh()` checks the size of a downloaded list more strictly.
 * `psl_refresh()` works again after the clock was set back: a last check in the future no longer blocks it.
 * `psl_refresh()` ignores an `ETag` without quotes (RFC 9110, 8.8.3), reads a very large `max-age` as the longest wait (RFC 9111, 1.2.2) and handles responses with trailers.
+* On every supported version of R, `psl_refresh(url, TRUE)` says that only `url` can go without a name.
 * A daily `psl_refresh()` that starts up to an hour early is no longer skipped.
 * `psl_refresh()` and `psl_cache_prune()` delete files that an interrupted refresh left behind, once they are 15 minutes old.
 * `psl_cache_prune()` warns when it deletes no list because a record is damaged or newer, and says what to repair.
