@@ -37,8 +37,8 @@
 #
 # A lock without a token belongs to pslr 1.2.2 or earlier, or to a session that
 # stopped between creating the folder and the token. It counts as held until it
-# is stale. An older pslr in turn sees a folder and respects it, until the folder
-# is stale by the clock of its own computer.
+# is stale. An older pslr in turn sees a folder and respects it, until it is
+# stale by the clock of that computer.
 #
 # What is left: a session suspended between its last check and the write or
 # deletion right after it, for longer than the staleness horizon. For a write,
