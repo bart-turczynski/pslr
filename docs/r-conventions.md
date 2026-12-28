@@ -108,3 +108,9 @@ unexpected (e.g. misspelled) arguments.
   user-facing change, no Internal section); the `news-terse` hook enforces it.
 - Never hand-edit generated files: `NAMESPACE`, anything under `man/`, or
   `R/cpp11.R` and the cpp11 glue in `src/`.
+- NEWS scope and format: include changes a package user acts on or notices
+  (behavior, API, dependencies, R or system requirements, installation). Where a
+  standard decides it, cite the clause in a few words; the reasoning goes in the
+  issue. Use at most one issue or MR reference, at the end. Omit housekeeping
+  bullets (CI, gates, lint, repository metadata such as `codemeta.json`,
+  `CITATION.cff` and keywords, agent files) and any Internal section.

@@ -272,3 +272,16 @@ inherit it.
 ## Issue tracker
 
 Since 2026-12-20 pslr's issues live in [GitLab Issues](https://gitlab.com/bart-turczynski/pslr/-/work_items), created confidential. fp is a read-only archive on the maintainer's machine: the open issues moved, each carrying its fp ID, and their fp copies were closed with a link to the GitLab issue. A `PSLR-*` id cited in the tree resolves to its GitLab issue when it was open at the move (search the id), else to the fp archive. The committed fp copy, `docs/tracker-snapshot.md`, and the script that wrote it were deleted on 2026-12-20; the last copy is in git history (`git show fc84705:docs/tracker-snapshot.md`). Git mirrors and bundles back up neither tracker.
+
+## A red gate on an untouched tree
+
+The gate runs in the fleet image, so this machine's R library cannot turn it
+red. What can is this machine's toolchain writing files the gate then refuses:
+a local `devtools::document()` under another roxygen2, or a README knit under
+another pandoc. The `check-toolchain` pre-push hook (`scripts/check-toolchain.R`)
+names that in one line: roxygen2's installed version against
+`Config/roxygen2/version`, any installed package built under a newer R than the
+one running, and the local pandoc against `.fleet-ci/toolchain` (SEOR-tcytizic).
+
+If that check passes and the gate is still red on a tree you have not touched,
+say so and keep the evidence rather than assuming your change caused it.
