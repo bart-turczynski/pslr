@@ -19,6 +19,11 @@ variant: fleet-r-idn2
 # every push whatever the tier. docs/ here is hand-written source (the PRD,
 # the decision log), which no gate reads either.
 
+# Top-level agent instructions excluded by .Rbuildignore and unread by tests, cheap_gates, and host_gates.
+docs_include:
+  - AGENTS.md
+  - CLAUDE.md
+
 # T0, and the start of T1. Genuine terms go in inst/WORDLIST (SEOR-mtbzfroz).
 docs_gates:
   - Rscript -e 'bad <- spelling::spell_check_package(); if (nrow(bad)) { print(bad); quit(status = 1) }'
