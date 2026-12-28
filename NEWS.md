@@ -59,6 +59,7 @@ damaged cache. Read the first section before you upgrade.
 ## Queries and list files
 
 * Options such as `section` accept a value that has names or a class; before, such a value could give the answer for another option.
+* On every supported version of R, the query functions keep a missing host apart from the host `NA`.
 * `suffix_extract()` and `public_suffix_rule()` accept a character matrix.
 * An engine that was saved or sent to another R process stops with an error that says how to build it again, also for no hosts.
 * A list file may start with a byte order mark, and a folder given as `path` is refused by name.
