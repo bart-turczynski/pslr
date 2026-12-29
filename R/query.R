@@ -2,10 +2,10 @@
 #
 # Thin, vectorized wrappers over the canonicalization layer (R/canonicalize.R)
 # and the cached core matcher (R/matcher.R). Each function owns argument
-# matching and the user-facing `section` / `output` / `unknown` / `invalid`
-# policies; the heavy lifting of normalization, matching, and caching lives
-# below. `unknown` and `output` are applied here, after the cache, so they never
-# affect the cache key (PRD s8.2).
+# matching and the user-facing `section` / `output` / `unknown` / `invalid` /
+# `wildcard_parent` policies; the heavy lifting of normalization, matching, and
+# caching lives below. `unknown` and `output` are applied here, after the cache,
+# so they never affect the cache key (PRD s8.2).
 
 # Validate a scalar option argument against its choices, returning the choice.
 # That is the plain string, whatever names or class the argument has, because
@@ -32,14 +32,19 @@ check_choice <- function(value, choices, arg) {
   choices[match(value, choices)]
 }
 
-# Validate the three option arguments every query function shares (`section`,
-# `unknown`, `invalid`) and return them as a list; `output` is validated by the
-# callers that accept it.
-resolve_common_opts <- function(section, unknown, invalid) {
+# Validate the four option arguments every query function shares (`section`,
+# `unknown`, `invalid`, `wildcard_parent`) and return them as a list; `output`
+# is validated by the callers that accept it.
+resolve_common_opts <- function(section, unknown, invalid, wildcard_parent) {
   list(
     section = check_choice(section, c("all", "icann", "private"), "section"),
     unknown = check_choice(unknown, c("default", "na"), "unknown"),
-    invalid = check_choice(invalid, c("na", "error"), "invalid")
+    invalid = check_choice(invalid, c("na", "error"), "invalid"),
+    wildcard_parent = check_choice(
+      wildcard_parent,
+      c("literal", "implied"),
+      "wildcard_parent"
+    )
   )
 }
 
@@ -127,12 +132,13 @@ psl_query_cols <- function(
   section,
   unknown,
   invalid,
+  wildcard_parent,
   fields = psl_result_char_cols
 ) {
   psl_check_engine(engine)
   # Stops for an engine from another process, which could otherwise still
   # answer from the results it had stored.
-  psl_match(engine$matcher, character(), 0L)
+  psl_match(engine$matcher, character(), 0L, FALSE)
   canon <- psl_canonicalize(domain, invalid)
   n <- length(canon$input)
   valid <- canon$status == "ok"
@@ -144,7 +150,13 @@ psl_query_cols <- function(
   # below are shape-preserving, so NA-ing an unrequested column is inert.
   m <- psl_match_alloc(n)
   if (any(valid)) {
-    res <- psl_resolve_cores(engine, canon$core[valid], section, fields)
+    res <- psl_resolve_cores(
+      engine,
+      canon$core[valid],
+      section,
+      fields,
+      wildcard_parent
+    )
     for (col in psl_result_cols) {
       m[[col]][valid] <- res[[col]]
     }
@@ -191,9 +203,10 @@ psl_query_vector <- function(
   output,
   unknown,
   invalid,
-  engine
+  engine,
+  wildcard_parent
 ) {
-  opts <- resolve_common_opts(section, unknown, invalid)
+  opts <- resolve_common_opts(section, unknown, invalid, wildcard_parent)
   output <- check_choice(output, c("ascii", "unicode"), "output")
 
   cols <- psl_query_cols(
@@ -202,6 +215,7 @@ psl_query_vector <- function(
     opts$section,
     opts$unknown,
     opts$invalid,
+    opts$wildcard_parent,
     fields = field
   )
   out <- restore_root_dot(cols[[field]], cols$had_dot)
@@ -237,6 +251,9 @@ psl_query_vector <- function(
 #'   session-global engine selected by `psl_use()`, so most callers never set
 #'   it. Pass an engine from `psl_engine()` to resolve hosts against a specific
 #'   snapshot in isolation.
+#' @param wildcard_parent Whether a wildcard rule such as `*.kobe.jp` makes
+#'   `kobe.jp` itself a public suffix: `"literal"` (default) says no, unless
+#'   another rule does; `"implied"` says yes. See **The parent of a wildcard**.
 #'
 #' @section Input contract:
 #' `NA` is treated as missing (returns `NA`), not invalid. Invalid elements
@@ -248,6 +265,43 @@ psl_query_vector <- function(
 #' Wrong argument types and non-scalar or unknown option values always abort
 #' regardless of `invalid`.
 #'
+#' @section The parent of a wildcard:
+#' The rule `*.kobe.jp` makes the names directly under `kobe.jp` public
+#' suffixes, except `city.kobe.jp`, for which the list has the exception rule
+#' `!city.kobe.jp`. Two readings exist for `kobe.jp` itself, the wildcard's
+#' parent, and only for that name:
+#'
+#' - `wildcard_parent = "literal"` follows the published text of the algorithm:
+#'   the rule says nothing about `kobe.jp`, so its public suffix is `jp`.
+#' - `wildcard_parent = "implied"` makes `kobe.jp` a public suffix, as libpsl
+#'   and web browsers do. A rule that already covers the whole host, and an
+#'   exception rule, still come first.
+#'
+#' **Cookies.** A cookie belongs to a name, and every host at or below that name
+#' shares it, like a noticeboard. `shop.example.com` can use its own board or
+#' the `example.com` board above it; `example.com` can't read the board below. A
+#' cookie set without naming a domain is private to the exact host. The Public
+#' Suffix List says which names must not have a shared board, because the hosts
+#' below them are strangers. When the list says `*.something.com`, may
+#' `something.com` have a shared board? `"literal"` says yes, `"implied"` says
+#' no. Use `"implied"` for cookies.
+#'
+#' **Grouping and ownership.** `"literal"` is not recommended for grouping hosts
+#' by registrable domain: `kobe.jp` becomes a group that no name under it
+#' belongs to. If you want to know who is behind a name whose wildcard is a
+#' PRIVATE rule, use `section = "icann"`:
+#' `registrable_domain("compute.amazonaws.com", section = "icann")` is
+#' `"amazonaws.com"`. That is a clue to the owner, not proof.
+#'
+#' Set the argument if your result depends on the reading. This finds the hosts
+#' whose public suffix does; give both calls the other options that you use:
+#'
+#' ```r
+#' literal <- public_suffix(hosts, wildcard_parent = "literal")
+#' implied <- public_suffix(hosts, wildcard_parent = "implied")
+#' hosts[which(is.na(literal) != is.na(implied) | literal != implied)]
+#' ```
+#'
 #' @return A character vector with `length(domain)`, preserving the names of
 #'   `domain`. Other attributes are dropped.
 #' @seealso [registrable_domain()], [is_public_suffix()], [suffix_extract()],
@@ -257,6 +311,8 @@ psl_query_vector <- function(
 #' public_suffix("example.co.uk")
 #' public_suffix("example.com.")
 #' public_suffix("madeuptld", unknown = "na")
+#' public_suffix("kobe.jp")
+#' public_suffix("kobe.jp", wildcard_parent = "implied")
 #' @export
 public_suffix <- function(
   domain,
@@ -264,7 +320,8 @@ public_suffix <- function(
   output = "ascii",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 ) {
   psl_query_vector(
     domain,
@@ -273,7 +330,8 @@ public_suffix <- function(
     output,
     unknown,
     invalid,
-    engine
+    engine,
+    wildcard_parent
   )
 }
 
@@ -285,6 +343,7 @@ public_suffix <- function(
 #'
 #' @inheritParams public_suffix
 #' @inheritSection public_suffix Input contract
+#' @inheritSection public_suffix The parent of a wildcard
 #' @return A character vector with `length(domain)`, preserving the names of
 #'   `domain`. Other attributes are dropped.
 #' @seealso [public_suffix()], [is_public_suffix()], [suffix_extract()]
@@ -299,7 +358,8 @@ registrable_domain <- function(
   output = "ascii",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 ) {
   psl_query_vector(
     domain,
@@ -308,7 +368,8 @@ registrable_domain <- function(
     output,
     unknown,
     invalid,
-    engine
+    engine,
+    wildcard_parent
   )
 }
 
@@ -323,6 +384,7 @@ registrable_domain <- function(
 #'
 #' @inheritParams public_suffix
 #' @inheritSection public_suffix Input contract
+#' @inheritSection public_suffix The parent of a wildcard
 #' @return A logical vector with `length(domain)`, preserving the names of
 #'   `domain`.
 #' @seealso [public_suffix()]
@@ -337,9 +399,10 @@ is_public_suffix <- function(
   section = "all",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 ) {
-  opts <- resolve_common_opts(section, unknown, invalid)
+  opts <- resolve_common_opts(section, unknown, invalid, wildcard_parent)
 
   cols <- psl_query_cols(
     engine,
@@ -347,6 +410,7 @@ is_public_suffix <- function(
     opts$section,
     opts$unknown,
     opts$invalid,
+    opts$wildcard_parent,
     fields = "public_suffix"
   )
   out <- rep(NA, length(domain))
@@ -382,6 +446,7 @@ psl_slice_registrant <- function(cols) {
 #'
 #' @inheritParams public_suffix
 #' @inheritSection public_suffix Input contract
+#' @inheritSection public_suffix The parent of a wildcard
 #' @return A base [data.frame] with one row per input and columns, in order:
 #'   `input` (original, unchanged), `host` (canonical host in `output` form),
 #'   `subdomain` (labels left of the registrable domain; `""` when none),
@@ -403,9 +468,10 @@ suffix_extract <- function(
   output = "ascii",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 ) {
-  opts <- resolve_common_opts(section, unknown, invalid)
+  opts <- resolve_common_opts(section, unknown, invalid, wildcard_parent)
   output <- check_choice(output, c("ascii", "unicode"), "output")
 
   cols <- psl_query_cols(
@@ -414,6 +480,7 @@ suffix_extract <- function(
     opts$section,
     opts$unknown,
     opts$invalid,
+    opts$wildcard_parent,
     fields = c("public_suffix", "registrable_domain")
   )
   host <- cols$host_ascii
@@ -456,12 +523,15 @@ suffix_extract <- function(
 #'
 #' @inheritParams public_suffix
 #' @inheritSection public_suffix Input contract
+#' @inheritSection public_suffix The parent of a wildcard
 #' @return A base [data.frame] with one row per input and columns, in order:
 #'   `input` (original), `host_ascii` (canonical A-label host), `rule` (the
 #'   canonical rule including `*.` or `!`, `"*"` for the implicit default),
 #'   `kind` (`"normal"`, `"wildcard"`, `"exception"`, or `"default"`),
 #'   `rule_section` (`"icann"`, `"private"`, or `NA` for the default/no result),
-#'   and `public_suffix_ascii` (the derived A-label public suffix). Invalid rows
+#'   and `public_suffix_ascii` (the derived A-label public suffix). Under
+#'   `wildcard_parent = "implied"` the rule for `kobe.jp` is `*.kobe.jp`, the
+#'   one in the list, with `kind` `"wildcard"`. Invalid rows
 #'   are `NA` in every derived column. A valid host left unresolved by
 #'   `unknown = "na"` keeps `host_ascii` while the rule and suffix columns are
 #'   `NA`. An exception `rule` retains its `!` for auditability. Zero-length
@@ -476,9 +546,10 @@ public_suffix_rule <- function(
   section = "all",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 ) {
-  opts <- resolve_common_opts(section, unknown, invalid)
+  opts <- resolve_common_opts(section, unknown, invalid, wildcard_parent)
 
   cols <- psl_query_cols(
     engine,
@@ -486,6 +557,7 @@ public_suffix_rule <- function(
     opts$section,
     opts$unknown,
     opts$invalid,
+    opts$wildcard_parent,
     fields = c("public_suffix", "registrable_domain", "rule")
   )
   data.frame(

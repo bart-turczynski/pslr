@@ -12,7 +12,7 @@ note** (new submission + the `Remotes` field; see `cran-comments.md`).
 | Gate | Evidence |
 |------|----------|
 | Official PSL test vectors pass for the bundled snapshot | `tests/testthat/test-psl-vectors.R`, fixtures `tests/testthat/fixtures/psl-vectors.txt` |
-| Normal / wildcard / exception / default / wildcard-parent each unit-tested | `test-query.R`, `test-matcher.R` |
+| Normal / wildcard / exception / default / wildcard-parent each unit-tested | `test-query.R`, `test-matcher.R`, `test-wildcard-parent.R` |
 | `section` × `unknown` × `output` × terminal-dot × invalid matrix tested | `test-query.R`, `test-extract.R` |
 | Unicode and A-label inputs give equal ASCII results | `test-query.R` ("U-label, A-label, and NFC-equivalent inputs give equal ASCII") |
 | NFC-equivalent Unicode inputs give equal results | `test-query.R` (precomposed vs decomposed é) |

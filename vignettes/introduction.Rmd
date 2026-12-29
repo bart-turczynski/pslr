@@ -62,6 +62,23 @@ public_suffix("a.b.kobe.jp") # a wildcard match under kobe.jp
 public_suffix("city.kobe.jp") # an exception match under kobe.jp
 ```
 
+### The parent of a wildcard
+
+Is `kobe.jp` itself a public suffix, when the list says `*.kobe.jp`? The
+published text of the algorithm says no, and so does `pslr` by default. Browsers
+say yes. `wildcard_parent` chooses between the two readings, and only the
+wildcard's parent can get another answer:
+
+```{r}
+public_suffix("kobe.jp") # "literal", the default
+public_suffix("kobe.jp", wildcard_parent = "implied")
+public_suffix_rule("kobe.jp", wildcard_parent = "implied")$rule
+```
+
+Use `"implied"` for cookies, where `pslr` has to agree with browsers.
+`?public_suffix` explains why, and shows how to find the hosts whose public
+suffix depends on the reading.
+
 ## Choosing a section
 
 `section` selects which rules are eligible. Filtering happens *before*

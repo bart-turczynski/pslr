@@ -32,9 +32,9 @@ count_crossings <- function(expr) {
   unlockBinding("host_normalize", puny_ns)
   assign(
     "psl_match",
-    function(ptr, hosts, section) {
+    function(ptr, hosts, ...) {
       counts$match <- counts$match + length(hosts)
-      orig_match(ptr, hosts, section)
+      orig_match(ptr, hosts, ...)
     },
     envir = pkg_ns
   )

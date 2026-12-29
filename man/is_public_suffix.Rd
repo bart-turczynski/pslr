@@ -9,7 +9,8 @@ is_public_suffix(
   section = "all",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 )
 }
 \arguments{
@@ -35,6 +36,10 @@ a warning; \code{"error"} aborts on the first invalid element, reporting its
 session-global engine selected by \code{psl_use()}, so most callers never set
 it. Pass an engine from \code{psl_engine()} to resolve hosts against a specific
 snapshot in isolation.}
+
+\item{wildcard_parent}{Whether a wildcard rule such as \verb{*.kobe.jp} makes
+\code{kobe.jp} itself a public suffix: \code{"literal"} (default) says no, unless
+another rule does; \code{"implied"} says yes. See \strong{The parent of a wildcard}.}
 }
 \value{
 A logical vector with \code{length(domain)}, preserving the names of
@@ -58,6 +63,45 @@ anywhere in a label and underscores are accepted, as DNS and the WHATWG URL
 Standard do, so an answer does not mean that the name can be registered.
 Wrong argument types and non-scalar or unknown option values always abort
 regardless of \code{invalid}.
+}
+
+\section{The parent of a wildcard}{
+
+The rule \verb{*.kobe.jp} makes the names directly under \code{kobe.jp} public
+suffixes, except \code{city.kobe.jp}, for which the list has the exception rule
+\code{!city.kobe.jp}. Two readings exist for \code{kobe.jp} itself, the wildcard's
+parent, and only for that name:
+\itemize{
+\item \code{wildcard_parent = "literal"} follows the published text of the algorithm:
+the rule says nothing about \code{kobe.jp}, so its public suffix is \code{jp}.
+\item \code{wildcard_parent = "implied"} makes \code{kobe.jp} a public suffix, as libpsl
+and web browsers do. A rule that already covers the whole host, and an
+exception rule, still come first.
+}
+
+\strong{Cookies.} A cookie belongs to a name, and every host at or below that name
+shares it, like a noticeboard. \code{shop.example.com} can use its own board or
+the \code{example.com} board above it; \code{example.com} can't read the board below. A
+cookie set without naming a domain is private to the exact host. The Public
+Suffix List says which names must not have a shared board, because the hosts
+below them are strangers. When the list says \verb{*.something.com}, may
+\code{something.com} have a shared board? \code{"literal"} says yes, \code{"implied"} says
+no. Use \code{"implied"} for cookies.
+
+\strong{Grouping and ownership.} \code{"literal"} is not recommended for grouping hosts
+by registrable domain: \code{kobe.jp} becomes a group that no name under it
+belongs to. If you want to know who is behind a name whose wildcard is a
+PRIVATE rule, use \code{section = "icann"}:
+\code{registrable_domain("compute.amazonaws.com", section = "icann")} is
+\code{"amazonaws.com"}. That is a clue to the owner, not proof.
+
+Set the argument if your result depends on the reading. This finds the hosts
+whose public suffix does; give both calls the other options that you use:
+
+\if{html}{\out{<div class="sourceCode r">}}\preformatted{literal <- public_suffix(hosts, wildcard_parent = "literal")
+implied <- public_suffix(hosts, wildcard_parent = "implied")
+hosts[which(is.na(literal) != is.na(implied) | literal != implied)]
+}\if{html}{\out{</div>}}
 }
 
 \examples{

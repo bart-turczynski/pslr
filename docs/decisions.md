@@ -185,13 +185,13 @@ Status: **accepted; expanded in v1.1.**
 
 ---
 
-## D11 — Bounded per-engine columnar cache keyed on host + section only
+## D11 — Bounded per-engine columnar cache keyed on host, section and reading only
 
-**Decision.** Each engine owns a bounded cache keyed on canonical host and
-section. Snapshot identity is implicit in cache ownership. `unknown`, `output`,
-and terminal-dot restoration are applied *after* retrieval and are deliberately
-**excluded** from the key. Default bound 200,000 entries; eviction is a full
-flush.
+**Decision.** Each engine owns a bounded cache keyed on canonical host, section
+and, since 1.3.0, the reading of a wildcard's parent (D24). Snapshot identity is
+implicit in cache ownership. `unknown`, `output`, and terminal-dot restoration
+are applied *after* retrieval and are deliberately **excluded** from the key.
+Default bound 200,000 entries; eviction is a full flush.
 
 **Context.** The cache must never change a result. Keeping post-match shaping out
 of the key means one cached core answer serves every `unknown`/`output`/dot
@@ -621,3 +621,29 @@ another cache folder; the bundled list and `psl_use("path")` keep working. pslr
 configuration, not cache, and is outside it. Ref: `R/generation-store.R`,
 `R/publication.R`, `R/refresh.R`; PRD §9. Status: **accepted** (2026-12-25,
 #11, #12).
+
+---
+
+## D24 — `wildcard_parent`: a query argument for the reading of a wildcard's parent
+
+**Decision.** The five query functions take `wildcard_parent = "literal"` or
+`"implied"`, as their last argument. `"literal"`, the default, follows the
+published text: `*.kobe.jp` says nothing about `kobe.jp`. `"implied"` makes
+`kobe.jp` a public suffix too.
+
+**Context.** libpsl, tldts and web browsers use the implied reading, without a
+setting; pslr had only the literal one. The names avoid "strict" and "loose",
+because the reading called strict elsewhere is the permissive one for cookies.
+Only a wildcard's parent can get another answer, which is proved for a model of
+the matcher in the lean-proofs repository.
+
+**Consequences.** The choice says how to read a list, as `section` does, so it
+belongs to the query and not to the engine: two engines on one list would share
+one `psl_identity()` and give different answers, and code that stores answers
+under that identity would mix them up. The matcher handles the parent in the last
+turn of its loop. It reports it through `ps1_start`, which equals `ps_start` for
+an implied parent only, so the result and the cache have no extra column; the
+cache key holds the reading (D11). `public_suffix_rule()` got no column for hosts
+where the readings differ: it would change that output for everyone, and the help
+shows a comparison of two calls instead. Ref: `src/matcher.cpp`, `R/query.R`; PRD
+§6.4. Status: **accepted** (2026-12-29, #50).

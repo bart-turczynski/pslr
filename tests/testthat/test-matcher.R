@@ -32,7 +32,7 @@ synthetic_matcher <- function() {
 # Convenience: match canonical hosts and return a tidy data frame of the raw
 # (ps_depth, kind, section) the C++ layer produced.
 core_match <- function(m, hosts, section = "all") {
-  res <- psl_match(m, hosts, psl_section_code(section))
+  res <- psl_match(m, hosts, psl_section_code(section), FALSE)
   data.frame(
     host = hosts,
     ps_depth = res$ps_depth,

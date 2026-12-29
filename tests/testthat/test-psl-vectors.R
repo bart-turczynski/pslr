@@ -42,23 +42,33 @@ test_that("all official PSL test vectors pass on the bundled snapshot", {
     NA_character_,
     punycoder::host_normalize(vec$expected)
   )
-  got <- registrable_domain(vec$input)
+  # The vectors don't tell the two readings of a wildcard's parent apart (`ck`
+  # is a public suffix under both), so both must pass.
+  for (reading in c("literal", "implied")) {
+    got <- registrable_domain(vec$input, wildcard_parent = reading)
 
-  mismatch <- which(!identical_na(got, expected_ascii))
-  if (length(mismatch)) {
-    report <- sprintf(
-      "  %s -> got %s, expected %s",
-      vec$input[mismatch],
-      ifelse(is.na(got[mismatch]), "null", got[mismatch]),
-      ifelse(is.na(expected_ascii[mismatch]), "null", expected_ascii[mismatch])
-    )
-    fail(paste0(
-      length(mismatch),
-      " vector(s) failed:\n",
-      paste(report, collapse = "\n")
-    ))
-  } else {
-    succeed()
+    mismatch <- which(!identical_na(got, expected_ascii))
+    if (length(mismatch)) {
+      report <- sprintf(
+        "  %s -> got %s, expected %s",
+        vec$input[mismatch],
+        ifelse(is.na(got[mismatch]), "null", got[mismatch]),
+        ifelse(
+          is.na(expected_ascii[mismatch]),
+          "null",
+          expected_ascii[mismatch]
+        )
+      )
+      fail(paste0(
+        length(mismatch),
+        " vector(s) failed (",
+        reading,
+        "):\n",
+        paste(report, collapse = "\n")
+      ))
+    } else {
+      succeed()
+    }
   }
 })
 
