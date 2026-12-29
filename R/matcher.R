@@ -183,6 +183,9 @@ activate_bundled <- function() {
 #' the engine there with `psl_engine("path", path = )`. [psl_identity()] gives
 #' the same checksum on both sides when it is the same list.
 #'
+#' Where two exception rules in a custom list match a host, the longer one
+#' prevails.
+#'
 #' @return An engine object that the query functions can be pointed at (via
 #'   their `engine=` argument) to resolve hosts against the chosen snapshot in
 #'   isolation from the session-global list.

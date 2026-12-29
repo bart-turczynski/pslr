@@ -105,6 +105,13 @@ test_that("non-canonical or non-IPv4 dotted forms stay valid hostnames", {
   expect_true(all(ok$status == "ok"))
 })
 
+test_that("numeric names other than IPv4 addresses are names (#52)", {
+  expect_identical(
+    registrable_domain(c("1.2.3.4", "1.2.3", "0x7f.1", "256.1.1.1")),
+    c(NA, "2.3", "0x7f.1", "1.1")
+  )
+})
+
 test_that("the terminal root dot is recorded and stripped from the core", {
   canon <- psl_canonicalize(c("example.com.", "example.com"))
   expect_identical(canon$had_dot, c(TRUE, FALSE))

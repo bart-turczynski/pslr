@@ -186,7 +186,9 @@ For a selected rule set:
 2. A normal rule matches equal labels.
 3. A wildcard rule matches exactly one complete label in its leftmost
    position. By default it does not imply its parent rule (section 6.4).
-4. An exception rule takes precedence over every other matching rule.
+4. An exception rule takes precedence over every other matching rule. Where two
+   exception rules match, the longer one prevails; the published algorithm does
+   not say which.
 5. Otherwise, the matching rule with the most labels prevails.
 6. If no explicit rule matches, the implicit default `*` rule prevails.
 7. For an exception, remove its leftmost label before deriving the public
