@@ -378,6 +378,23 @@ test_that("exact same-section duplicates warn once and are deduplicated", {
   )
 })
 
+test_that("a list with a name beside its wildcard refreshes and loads (#49)", {
+  local_pslr_clean()
+  local_clock()
+  path <- write_test_list(c("foo.com", "*.foo.com", "!bar.com", "*.bar.com"))
+  local_fake_transport(list(list(path = path)))
+
+  result <- expect_silent(psl_refresh(refresh_url, activate = TRUE))
+  expect_identical(result$outcome, "updated")
+  hosts <- c("foo.com", "x.a.foo.com", "x.a.bar.com")
+  answers <- c("foo.com", "a.foo.com", "com")
+  expect_identical(public_suffix(hosts), answers)
+
+  psl_use("bundled")
+  expect_silent(psl_use("cache"))
+  expect_identical(public_suffix(hosts), answers)
+})
+
 # ---------------------------------------------------------------------------
 # Repair
 # ---------------------------------------------------------------------------

@@ -67,7 +67,7 @@ test_that("the recorded checksum and size match the shipped file", {
 test_that("the real list parses cleanly under the strict build policy", {
   path <- bundled_dat()
   skip_if(identical(path, ""), "bundled snapshot not installed")
-  # No exact same-section duplicates and no conflicting kinds in real data.
+  # No exact same-section duplicates and no conflicts in real data.
   expect_no_error(apply_duplicate_policy(read_psl_file(path), mode = "strict"))
   rules <- pslr_bundled$rules
   expect_true(all(rules$section %in% c("icann", "private")))

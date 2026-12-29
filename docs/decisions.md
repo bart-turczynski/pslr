@@ -267,16 +267,22 @@ property: an explicit non-scalar value (for example
 
 **Decision.** Exact same-section duplicate rules are **fatal** in the maintainer
 build (`mode = "strict"`) but **warn-once-and-dedup** at runtime
-(`mode = "lenient"`, refresh / custom path). Conflicting rule *kinds* for the
-same labels+section are fatal everywhere. Cross-section duplicates are always
-allowed.
+(`mode = "lenient"`, refresh / custom path). A name and its own exception
+(`foo.com` and `!foo.com`) in one section are fatal everywhere. A wildcard may
+stand beside either (`*.foo.com`), without a warning. Cross-section duplicates
+are always allowed.
 
 **Context.** Upstream anomalies should be reviewed before a release, but a benign
-upstream duplication must not indefinitely block a user's refresh.
+upstream duplication must not indefinitely block a user's refresh. The published
+algorithm answers every host for a name beside its wildcard, and the official list
+may hold such a pair, so it loads (#49). `foo.com` with `!foo.com` says both that
+the name is a public suffix and that it isn't, which is a mistake in the list.
 
 **Consequences.** The bundled snapshot is built strict; `psl_refresh()` and
 `psl_use("path")` run lenient. Section membership is part of rule identity, so the
-same rule may legitimately appear once per section. Ref: `R/duplicates.R:27`.
+same rule may legitimately appear once per section. `psl_diff()` joins the rules of
+one name in a fixed order, the wildcard last. Ref: `R/duplicates.R`,
+`R/diff.R` (`psl_diff_side()`).
 
 ---
 

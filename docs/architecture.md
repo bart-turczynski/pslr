@@ -134,11 +134,13 @@ parsed as structure and **never** passed to the normalizer.
 ### `R/duplicates.R` — duplicate / conflict policy
 
 `apply_duplicate_policy(rules, mode)` (`R/duplicates.R`) enforces policy on a
-parsed table. Conflicting rule kinds for the same `(section, canonical_key)` are
-fatal in every mode. Exact same-section duplicates are fatal under `"strict"`
-(the maintainer build) but warn-once-and-dedup, keeping the first, under
-`"lenient"` (runtime refresh / custom path). Cross-section duplicates are always
-allowed — section membership is part of a rule's identity.
+parsed table. A normal and an exception rule for the same
+`(section, canonical_key)` are fatal in every mode. A wildcard may share the key
+with either, so a `(section, canonical_key)` pair can name two rules; only
+`(section, canonical_rule)` is unique. Exact same-section duplicates are fatal
+under `"strict"` (the maintainer build) but warn-once-and-dedup, keeping the
+first, under `"lenient"` (runtime refresh / custom path). Cross-section
+duplicates are always allowed — section membership is part of a rule's identity.
 
 ### `R/matcher.R` — R engine over the cpp11 matcher
 
