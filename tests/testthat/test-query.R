@@ -185,6 +185,7 @@ test_that("psl_query_cols derives only the requested string columns", {
     "all",
     "default",
     "na",
+    "literal",
     fields = "public_suffix"
   )
   # The requested column is derived correctly...

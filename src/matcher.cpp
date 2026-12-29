@@ -172,9 +172,11 @@ SEXP psl_build_matcher(strings keys, strings kinds, integers sections) {
 
 // Match hosts against the trie: one right-to-left label descent per host yields
 // the 6-column result list the R engine consumes (public-suffix depth, kind,
-// section, plus the three 1-based byte offsets).
+// section, plus the three 1-based byte offsets). With `implied_parent`, a
+// wildcard '*.s' also makes 's' itself a public suffix (PRD s6.4).
 [[cpp11::register]]
-list psl_match(SEXP matcher, strings hosts, int section_code) {
+list psl_match(SEXP matcher, strings hosts, int section_code,
+               bool implied_parent) {
   const TrieMatcher* m =
       static_cast<const TrieMatcher*>(R_ExternalPtrAddr(matcher));
   // Guard the C boundary: a NULL address means the pointer was never built or
@@ -199,6 +201,8 @@ list psl_match(SEXP matcher, strings hosts, int section_code) {
   //               NA when there is no registrant label (n_labels <= ps_depth).
   //   ps1_start : where the wildcard rule body (ps_depth - 1 labels, i.e. the
   //               suffix minus its leftmost label) begins; NA when ps_depth < 2.
+  //               For an implied parent the body is the whole suffix, so this
+  //               equals ps_start, which no other result does.
   writable::integers ps_start(n);
   writable::integers rd_start(n);
   writable::integers ps1_start(n);
@@ -224,6 +228,7 @@ list psl_match(SEXP matcher, strings hosts, int section_code) {
     int best_ps = 0;
     int best_kind = -1;
     int best_sec = -1;
+    bool best_is_parent = false;
 
     // One descent: from the root, consume labels right-to-left. At depth d the
     // node represents the depth-d suffix; read its flags to drive the
@@ -272,6 +277,16 @@ list psl_match(SEXP matcher, strings hosts, int section_code) {
           best_kind = KIND_WILDCARD;
           best_sec = ws;
         }
+      } else if (implied_parent) {
+        // The whole host is the wildcard's parent. Strict '>' again: a rule
+        // that already covers the whole host comes first, whatever its section.
+        int ws = node_section(node, KIND_WILDCARD, section_code);
+        if (ws >= 0 && d > best_ps) {
+          best_ps = d;
+          best_kind = KIND_WILDCARD;
+          best_sec = ws;
+          best_is_parent = true;
+        }
       }
     }
 
@@ -307,7 +322,8 @@ list psl_match(SEXP matcher, strings hosts, int section_code) {
     };
     ps_start[i] = start_for_depth(pd);
     rd_start[i] = start_for_depth(pd + 1);
-    ps1_start[i] = start_for_depth(pd - 1);
+    ps1_start[i] =
+        start_for_depth(best_is_parent && !has_exc ? pd : pd - 1);
   }
 
   using namespace cpp11::literals;

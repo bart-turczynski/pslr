@@ -4,6 +4,6 @@ psl_build_matcher <- function(keys, kinds, sections) {
   .Call(`_pslr_psl_build_matcher`, keys, kinds, sections)
 }
 
-psl_match <- function(matcher, hosts, section_code) {
-  .Call(`_pslr_psl_match`, matcher, hosts, section_code)
+psl_match <- function(matcher, hosts, section_code, implied_parent) {
+  .Call(`_pslr_psl_match`, matcher, hosts, section_code, implied_parent)
 }

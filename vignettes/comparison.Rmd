@@ -58,6 +58,9 @@ auditable suffix handling. ✅ first-class · ◐ partial/limited · ⚠ with a 
 - **Strict, policy-driven validation.** URLs, IPv6, dotted-decimal IPv4, and
   malformed labels are rejected; `invalid = "na"` / `"error"` lets you choose
   silent `NA` or a hard stop. Many libraries are deliberately lenient.
+- **Both readings of a wildcard's parent.** Does `*.kobe.jp` make `kobe.jp` a
+  public suffix? The published text says no, libpsl and tldts say yes, and
+  `wildcard_parent` lets you choose.
 - **Vectorized and `NA`-safe.** Every query function operates on a whole
   character vector — the idiomatic shape for data work in R. Those that return a
   vector keep its names.

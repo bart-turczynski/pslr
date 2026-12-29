@@ -318,8 +318,13 @@ psl_empty_match_result <- function() psl_match_alloc(0L)
 # raw integers `psl_match()` returns). No strings are produced here -- those are
 # reconstructed on read by `psl_derive_strings()`. This is the producer whose
 # output is written into the cache.
-psl_match_structural <- function(matcher, cores, section_code) {
-  res <- psl_match(matcher, cores, section_code)
+psl_match_structural <- function(
+  matcher,
+  cores,
+  section_code,
+  implied_parent = FALSE
+) {
+  res <- psl_match(matcher, cores, section_code, implied_parent)
   list(
     ps_depth = res$ps_depth,
     ps_start = res$ps_start,
@@ -401,8 +406,8 @@ psl_derive_strings <- function(
 #' Resolve canonical hosts to ASCII match results, with session caching
 #'
 #' Takes an explicit `engine` plus canonical lowercase ASCII hosts (no terminal
-#' dot, no `NA`), serves any previously seen (host, section) pairs from that
-#' engine's bounded cache,
+#' dot, no `NA`), serves any previously seen host, under the same section and
+#' reading of a wildcard's parent, from that engine's bounded cache,
 #' deduplicates the remaining misses before crossing into C++ once each,
 #' runs the prevailing-rule algorithm, caches the derived metadata, and returns
 #' one entry per input core. Results are canonical ASCII without the terminal
@@ -414,7 +419,7 @@ psl_derive_strings <- function(
 #' followed by vectorized column subsetting (no per-host closures); misses are
 #' produced by `psl_match_structural()` and appended to the cache. The user-
 #' facing string columns are then derived once, over every unique core, by
-#' `psl_derive_strings()` -- because the key is `section|host`, a hit's core
+#' `psl_derive_strings()` -- because the key holds the host, a hit's core
 #' equals its unique core, so deriving from the current cores reproduces the old
 #' cached strings byte-for-byte. The final result is one entry per input via a
 #' `match()` back onto the unique cores.
@@ -428,6 +433,7 @@ psl_derive_strings <- function(
 #'   structural assembly and caching are unaffected -- only
 #'   `psl_derive_strings()` is selective, and the return shape is always the
 #'   full column set.
+#' @param wildcard_parent `"literal"` or `"implied"`, as in [public_suffix()].
 #' @return A list of parallel column vectors, each `length(cores)`:
 #'   `public_suffix`, `registrable_domain`, `rule`, `kind`, `rule_section`,
 #'   `ps_depth`, and the byte offsets `ps_start` / `rd_start`.
@@ -436,7 +442,8 @@ psl_resolve_cores <- function(
   engine,
   cores,
   section,
-  fields = psl_result_char_cols
+  fields = psl_result_char_cols,
+  wildcard_parent = "literal"
 ) {
   if (length(cores) == 0L) {
     return(psl_empty_match_result())
@@ -451,9 +458,11 @@ psl_resolve_cores <- function(
   cache <- engine$cache
   psl_cache_ensure(cache)
   section_code <- psl_section_code(section)
-  # The cache is engine-local, so the key needs only the section (the list
-  # identity is implied by which engine owns the cache).
-  prefix <- paste0(section_code, "|")
+  implied_parent <- identical(wildcard_parent, "implied")
+  # The cache is engine-local, so the key needs only the section and the reading
+  # of a wildcard's parent, `+` for the implied one (the list identity follows
+  # from which engine owns the cache).
+  prefix <- paste0(section_code, if (implied_parent) "+", "|")
 
   uniq <- unique(cores)
   nu <- length(uniq)
@@ -477,7 +486,12 @@ psl_resolve_cores <- function(
     }
   }
   if (any(miss)) {
-    records <- psl_match_structural(engine$matcher, uniq[miss], section_code)
+    records <- psl_match_structural(
+      engine$matcher,
+      uniq[miss],
+      section_code,
+      implied_parent
+    )
     for (col in psl_cache_cols) {
       structural[[col]][miss] <- records[[col]]
     }

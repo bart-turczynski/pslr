@@ -77,16 +77,16 @@ Sixteen exports (see `NAMESPACE`):
 | `psl_identity()` | `R/metadata.R` | checksum of one engine's list, cheap enough to ask on every call |
 | `psl_rules()` | `R/metadata.R` | data.frame of the default list's explicit rules |
 
-Shared query options (`section`, `output`, `unknown`, `invalid`) are documented
-in the PRD §6–7; their defaults and semantics are captured as decisions in
-[decisions.md](./decisions.md).
+Shared query options (`section`, `output`, `unknown`, `invalid`,
+`wildcard_parent`) are documented in the PRD §6–7; their defaults and semantics
+are captured as decisions in [decisions.md](./decisions.md).
 
 ## The R modules
 
 ### `R/query.R` — public query API
 
 Thin vectorized wrappers; each resolves its engine and owns its `section` /
-`output` / `unknown` / `invalid` policy. Key internals:
+`output` / `unknown` / `invalid` / `wildcard_parent` policy. Key internals:
 
 - `check_choice()` / `resolve_common_opts()` (`R/query.R`/`:36`) — scalar
   option validation shared by all query wrappers. `invalid` never suppresses
@@ -162,22 +162,23 @@ C++-result → strings, and the cache-aware core resolver.
   `substr()` calls.
 - `psl_resolve_cores()` (`R/matcher.R`) is the cache-aware resolver: honors
   the `pslr.cache = FALSE` escape hatch, dedups cores, uses keys of
-  `section_code|host`, derives misses, stores them in that engine's cache, and
-  maps back to per-input.
+  `section_code|host` (`section_code+|host` under `wildcard_parent = "implied"`),
+  derives misses, stores them in that engine's cache, and maps back to
+  per-input.
 
 ### `R/cache.R` — bounded per-engine columnar cache
 
-Keyed by canonical host + section. Snapshot identity is unnecessary because
-each cache belongs to exactly one engine and matcher. Because `unknown`,
-`output`, and terminal-dot restoration are applied *after* retrieval, they are
-deliberately **not** in the key — the cache can never change a result. The store
-is columnar: a key→index env plus six parallel integer vectors sharing the
-`psl_cache_cols` schema (`R/cache.R`). Strings are reconstructed from the
-cached depths, offsets, and enum codes. Default bound is 200,000 entries
-(`R/cache.R`); eviction is a documented **full flush** when an ordinary
-store would exceed capacity. A batch larger than capacity is matched but not
-cached and leaves an existing warm set intact. Growth within the bound doubles
-via `length<-` for amortized O(1) (`psl_cache_grow()`, `R/cache.R`).
+Keyed by canonical host + section + reading of a wildcard's parent. Snapshot
+identity is unnecessary because each cache belongs to exactly one engine and
+matcher. Because `unknown`, `output`, and terminal-dot restoration are applied
+*after* retrieval, they are deliberately **not** in the key — the cache can
+never change a result. The store is columnar: a key→index env plus six parallel
+integer vectors sharing the `psl_cache_cols` schema (`R/cache.R`). Strings are
+reconstructed from the cached depths, offsets, and enum codes. Default bound is
+200,000 entries (`R/cache.R`); eviction is a documented **full flush** when an
+ordinary store would exceed capacity. A batch larger than capacity is matched
+but not cached and leaves an existing warm set intact. Growth within the bound
+doubles via `length<-` for amortized O(1) (`psl_cache_grow()`, `R/cache.R`).
 
 ### `R/metadata.R` — active-list metadata
 
@@ -312,21 +313,25 @@ D18.)
   pointer; `psl_match()` (`src/matcher.cpp`) guards against a NULL pointer,
   then returns a named list of `ps_depth, kind, section, ps_start, rd_start,
   ps1_start`.
-- Algorithm (`src/matcher.cpp`): one descent from the root consumes the
-  host's labels right-to-left; at depth `d` the current node is the depth-`d`
-  suffix, and a missing child ends the descent (no deeper rule can match).
-  Exceptions take precedence over everything (longest wins; a matched exception's
-  suffix depth is `depth - 1`). Otherwise the longest matching normal rule wins;
-  a wildcard `*.s` matches only when a label exists to its left and counts the
-  `*` in its depth, with a normal rule of equal length winning the tie. Because
-  the descent runs depth-**ascending** (where the old suffix scan ran
-  depth-descending), that "normal wins the tie" rule is made explicit rather than
-  falling out of visit order. With no match, the implicit default `*` makes the
-  rightmost label its own suffix (`kind = default`, `section = NA`). Under
-  `section = "all"`, ICANN wins a cross-section tie. Results are returned as
-  **byte offsets** (computed from cumulative label lengths) so R can slice every
-  output string with a single vectorized `substr()` — valid because canonical
-  ASCII means byte offset == character offset.
+- Algorithm (`src/matcher.cpp`): one descent from the root consumes the host's
+  labels right-to-left; at depth `d` the current node is the depth-`d` suffix,
+  and a missing child ends the descent (no deeper rule can match). Exceptions
+  take precedence over everything (longest wins; a matched exception's suffix
+  depth is `depth - 1`). Otherwise the longest matching normal rule wins; a
+  wildcard `*.s` matches only when a label exists to its left and counts the `*`
+  in its depth, with a normal rule of equal length winning the tie. Because the
+  descent runs depth-**ascending** (where the old suffix scan ran
+  depth-descending), that "normal wins the tie" rule is made explicit rather
+  than falling out of visit order. With `implied_parent`, a wildcard that ends
+  at the host's last label makes the whole host the suffix, unless an exception
+  matches or a rule already covers the whole host; `ps1_start` then equals
+  `ps_start`, so that R derives the rule `*.kobe.jp` and not `*.jp`. With no
+  match, the implicit default `*` makes the rightmost label its own suffix
+  (`kind = default`, `section = NA`). Under `section = "all"`, ICANN wins when
+  both sections have the same rule. Results are returned as **byte offsets** (computed from
+  cumulative label lengths) so R can slice every output string with a single
+  vectorized `substr()` — valid because canonical ASCII means byte offset ==
+  character offset.
 
 `src/cpp11.cpp` and `R/cpp11.R` are **generated** registration glue — never
 edit them by hand; regenerate with `cpp11::cpp_register()` after changing a

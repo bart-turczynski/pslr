@@ -4,12 +4,13 @@
 # `psl_engine` that holds the matcher it caches for; every function here takes
 # that env as its explicit first argument. Because a cache belongs to exactly
 # one engine (one rule set), it can never mix snapshots, so the key is just the
-# canonical host + section -- no list identity. The cache stores only canonical
-# ASCII match results and rule metadata. The `unknown` policy, `output =
-# "unicode"` decoding, and terminal-dot restoration are all applied *after*
-# retrieval, so they are intentionally not part of the key and the cache can
-# never change a result. Switching the active list mints a fresh engine with a
-# fresh (empty) cache, so activation needs no explicit clear.
+# canonical host + section + reading of a wildcard's parent -- no list identity.
+# The cache stores only canonical ASCII match results and rule metadata. The
+# `unknown` policy, `output = "unicode"` decoding, and terminal-dot restoration
+# are all applied *after* retrieval, so they are intentionally not part of the
+# key and the cache can never change a result. Switching the active list mints a
+# fresh engine with a fresh (empty) cache, so activation needs no explicit
+# clear.
 #
 # Storage is columnar (PSLR-ffdsymhk) and compact (PSLR-muyzxbpl). Instead of
 # one R list per host, the cache keeps a key -> integer-index env (`$idx`)
@@ -33,7 +34,7 @@
 # matched but not cached -- and, because it could never fit, does *not* evict at
 # all: the warm set survives an oversized one-shot query (PSLR-wyvauroc).
 
-# Default maximum number of (host, section) records retained at once. The
+# Default maximum number of records (one key each) retained at once. The
 # effective bound lives in the cache env's `$capacity` so it stays mutable
 # (package bindings are locked); this constant only seeds it.
 #

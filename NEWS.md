@@ -20,6 +20,7 @@ damaged cache. Read the first section before you upgrade.
 ## New
 
 * `psl_identity()` returns the checksum of the list in use, or of an engine's list, in microseconds, so code that stores answers can notice another list.
+* The query functions take `wildcard_parent = "implied"`: `*.kobe.jp` then makes `kobe.jp` a public suffix too, as in browsers. The default, `"literal"`, follows the PSL Format page (#50).
 * `psl_cache_prune(keep = Inf)` keeps every snapshot.
 * A `punycoder` with other normalization rules than pslr was built with makes a session about 0.1 s slower instead of 2 s.
 

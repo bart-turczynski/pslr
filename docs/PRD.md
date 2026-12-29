@@ -185,7 +185,7 @@ For a selected rule set:
 1. Match the canonical host right-to-left.
 2. A normal rule matches equal labels.
 3. A wildcard rule matches exactly one complete label in its leftmost
-   position. A wildcard does not imply its parent rule.
+   position. By default it does not imply its parent rule (section 6.4).
 4. An exception rule takes precedence over every other matching rule.
 5. Otherwise, the matching rule with the most labels prevails.
 6. If no explicit rule matches, the implicit default `*` rule prevails.
@@ -263,6 +263,39 @@ programmatic comparison.
 - Rule text returned for auditing is canonical ASCII and uses PSL markers
   (`*.` or `!`) regardless of `output`.
 
+### 6.4 The parent of a wildcard
+
+Every query has `wildcard_parent = c("literal", "implied")`. It decides whether
+a wildcard rule such as `*.kobe.jp` makes `kobe.jp`, the wildcard's parent, a
+public suffix itself. No other host can get another answer.
+
+- `"literal"` is the default and follows the published text: the wildcard says
+  nothing about its parent.
+- `"implied"` makes the parent a public suffix, as libpsl and web browsers do.
+  Section filtering comes first, so only a wildcard in the selected section
+  counts. An exception rule takes precedence, and so does any rule that already
+  covers the whole host.
+
+An implied parent has an explicit rule: `unknown = "na"` keeps its answer, and
+`public_suffix_rule()` reports the wildcard as it is in the list.
+
+```r
+public_suffix("kobe.jp")
+# "jp"
+
+public_suffix("kobe.jp", wildcard_parent = "implied")
+# "kobe.jp"
+
+registrable_domain("kobe.jp", wildcard_parent = "implied")
+# NA
+
+public_suffix("ck", unknown = "na")
+# NA
+
+public_suffix("ck", unknown = "na", wildcard_parent = "implied")
+# "ck"
+```
+
 ## 7. Public API
 
 Names and schemas in this section are the current public contract.
@@ -276,7 +309,8 @@ public_suffix(
   output = "ascii",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 )
 
 registrable_domain(
@@ -285,7 +319,8 @@ registrable_domain(
   output = "ascii",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 )
 
 is_public_suffix(
@@ -293,7 +328,8 @@ is_public_suffix(
   section = "all",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 )
 ```
 
@@ -308,6 +344,8 @@ is_public_suffix(
 - Attributes other than names are not preserved.
 - `engine` defaults to the process-wide engine selected by `psl_use()`. Passing
   a `psl_engine()` object queries its snapshot without changing that default.
+- `wildcard_parent` is the last argument, so that it changes no call that passes
+  the others by position.
 - No `registered_domain` alias is exported in version 1. Documentation may
   mention "registered domain" as a synonym, but one canonical function name
   avoids a permanent duplicate API.
@@ -321,7 +359,8 @@ suffix_extract(
   output = "ascii",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 )
 ```
 
@@ -362,7 +401,8 @@ public_suffix_rule(
   section = "all",
   unknown = "default",
   invalid = "na",
-  engine = psl_default_engine()
+  engine = psl_default_engine(),
+  wildcard_parent = "literal"
 )
 ```
 
@@ -668,7 +708,8 @@ part of its identity.
 - Matching work is proportional to hostname label count, not total rule count.
 - Deduplicate canonical hosts within a vector call before crossing into C++.
 - A bounded per-engine cache may optimize repeated calls. Because an engine is
-  bound to one snapshot, its key includes only the canonical host and section.
+  bound to one snapshot, its key includes only the canonical host, the section
+  and the reading of a wildcard's parent.
 - The cache stores compact structural match results as integer depths, offsets,
   and enum codes; user-facing strings are derived after retrieval.
   `unknown` policy, `output = "unicode"` decoding, and terminal-dot restoration
@@ -804,9 +845,10 @@ Version 1 is releasable only when all criteria below pass.
 
 ### 11.1 Correctness
 
-- All applicable official PSL test vectors pass for the bundled snapshot.
+- All applicable official PSL test vectors pass for the bundled snapshot, under
+  both readings of a wildcard's parent.
 - Normal, wildcard, exception, default-rule, and wildcard-parent behavior each
-  have direct unit tests.
+  have direct unit tests, the last under both readings (section 6.4).
 - The matrix of `section`, `unknown`, `output`, terminal-dot, and invalid-input
   behavior has direct tests.
 - Unicode and equivalent A-label inputs produce equal ASCII results.
