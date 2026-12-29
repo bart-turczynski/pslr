@@ -388,10 +388,10 @@ parse_psl_bytes <- function(bytes) {
   if (psl_is_compressed(bytes)) {
     psl_parse_abort("source is a compressed file: decompress it first")
   }
-  # Either character ends a line. The official list has 17,000 lines; many more
-  # would take longer to parse than a lock lasts.
-  ends <- vapply(c("\n", "\r"), \(x) sum(bytes == charToRaw(x)), integer(1L))
-  if (max(ends) > psl_max_lines) {
+  # The official list has 17,000 lines; many more would take longer to parse
+  # than a lock lasts. One line over the limit is enough to know.
+  lines <- psl_byte_lines(bytes, n = psl_max_lines + 1L)
+  if (length(lines) > psl_max_lines) {
     psl_parse_abort(sprintf(
       "source has more than %s lines",
       format(psl_max_lines, big.mark = ",")
@@ -404,7 +404,7 @@ parse_psl_bytes <- function(bytes) {
     before <- sum(bytes[seq_len(nul[1L])] == charToRaw("\n"))
     psl_parse_abort("source holds a NUL byte", before + 1L)
   }
-  parse_psl_lines(psl_byte_lines(bytes))
+  parse_psl_lines(lines)
 }
 
 # The bytes of a file as they are, up to a little more than `limit` of them, so

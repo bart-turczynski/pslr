@@ -480,18 +480,37 @@ test_that("a NUL byte in a line is an error, not another rule", {
   expect_error(psl_use("path", path = path), "NUL byte")
 })
 
-test_that("a list with far too many lines is refused before it is parsed", {
+test_that("a list of more than 100,000 lines is refused before it is parsed", {
   path <- withr::local_tempfile()
   local_mocked_bindings(parse_psl_lines = \(lines) length(lines))
-  for (end in c("\n", "\r", "\r\n")) {
-    writeBin(charToRaw(strrep(end, psl_max_lines)), path)
-    expect_identical(read_psl_file(path), psl_max_lines)
-    writeBin(charToRaw(strrep(end, psl_max_lines + 1L)), path)
-    expect_error(
-      read_psl_file(path),
-      "more than 100,000 lines",
-      class = "pslr_parse_error"
-    )
+  endings <- list(
+    lf = "\n",
+    cr = "\r",
+    crlf = "\r\n",
+    lf_cr = c("\n", "\r"),
+    all = c("\n", "\r\n", "\r")
+  )
+  for (name in names(endings)) {
+    # The last line has text, so that it counts without a line ending too.
+    ends <- rep_len(endings[[name]], psl_max_lines + 1L)
+    for (last_end in c(TRUE, FALSE)) {
+      write_lines <- function(n) {
+        end <- ends[seq_len(n)]
+        if (!last_end) {
+          end[n] <- ""
+        }
+        writeBin(charToRaw(paste0("a", end, collapse = "")), path)
+      }
+      write_lines(psl_max_lines)
+      expect_identical(read_psl_file(path), psl_max_lines, info = name)
+      write_lines(psl_max_lines + 1L)
+      expect_error(
+        read_psl_file(path),
+        "more than 100,000 lines",
+        class = "pslr_parse_error",
+        info = name
+      )
+    }
   }
 })
 
