@@ -41,6 +41,9 @@ Saving and reloading an engine, or sending one to a worker, does not carry
 the matcher. To use the same list elsewhere, copy the list file and build
 the engine there with \code{psl_engine("path", path = )}. \code{\link[=psl_identity]{psl_identity()}} gives
 the same checksum on both sides when it is the same list.
+
+Where two exception rules in a custom list match a host, the longer one
+prevails.
 }
 \examples{
 engine <- psl_engine("bundled")

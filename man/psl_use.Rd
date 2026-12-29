@@ -30,6 +30,8 @@ A custom path is held to the same runtime duplicate policy as
 deduplicated, while a name and its own exception (\code{example.com} and
 \code{!example.com}) in one section are fatal. A wildcard may stand beside either
 of them: \verb{*.example.com} is about the names below \code{example.com}.
+Where two exception rules match a host, the longer one prevails.
+
 Cache and custom-path sources are read in source form and indexed under the
 runtime normalizer; they never reuse the bundled generated index.
 

@@ -66,6 +66,9 @@ syntax, IPv6 addresses, canonical dotted-decimal IPv4 literals (also in
 full-width digits), and labels that fail hostname/IDNA validation. Hyphens
 anywhere in a label and underscores are accepted, as DNS and the WHATWG URL
 Standard do, so an answer does not mean that the name can be registered.
+Other numeric names are handled as names, also \verb{1.2.3} and \code{0x7f.1}, which
+web browsers read as IPv4 addresses. If your hosts come from URLs, parse the
+URLs first, for example with the rurl package.
 Wrong argument types and non-scalar or unknown option values always abort
 regardless of \code{invalid}.
 }

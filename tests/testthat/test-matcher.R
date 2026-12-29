@@ -175,6 +175,20 @@ test_that("a name beside its wildcard gets the published answers (#49)", {
   }
 })
 
+test_that("the longer of two matching exception rules prevails (#52)", {
+  hosts <- c("foo.com", "b.foo.com", "a.foo.com", "x.a.foo.com")
+  pair <- c("!foo.com", "!a.foo.com")
+  for (rules in list(pair, rev(pair))) {
+    engine <- psl_engine("path", path = write_test_list(rules))
+    out <- public_suffix_rule(hosts, engine = engine)
+    expect_identical(out$rule, rep(pair, each = 2L))
+    expect_identical(
+      out$public_suffix_ascii,
+      c("com", "com", "foo.com", "foo.com")
+    )
+  }
+})
+
 test_that("psl_rules() lists both rules of such a pair (#49)", {
   local_pslr_clean()
   psl_use("path", path = write_test_list(c("*.foo.com", "foo.com")))

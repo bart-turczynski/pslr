@@ -458,6 +458,8 @@ psl_activate_path <- function(path) {
 #' deduplicated, while a name and its own exception (`example.com` and
 #' `!example.com`) in one section are fatal. A wildcard may stand beside either
 #' of them: `*.example.com` is about the names below `example.com`.
+#' Where two exception rules match a host, the longer one prevails.
+#'
 #' Cache and custom-path sources are read in source form and indexed under the
 #' runtime normalizer; they never reuse the bundled generated index.
 #'
