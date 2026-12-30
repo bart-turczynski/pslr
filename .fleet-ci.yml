@@ -1,6 +1,6 @@
 # The fleet-ci local gate's settings: T0 (docs) and T1 (full) before every
 # push, run by .fleet-ci/gate in the fleet image (fleet-ci README, "The
-# .fleet-ci.yml file"; seor ADR 0012). Read from the pushed commit. The
+# .fleet-ci.yml file"; rseo ADR 0012). Read from the pushed commit. The
 # t2-locale and pages CI jobs read it too.
 version: 1
 

@@ -4,7 +4,7 @@ Hooks, the verify tiers, CI, and the one piece of project state that git does
 not carry on its own. For how to write the code these gates check, see
 [r-conventions.md](./r-conventions.md).
 
-pslr runs fleet-ci's tiered CI (seor ADR 0012). `.gitlab-ci.yml` includes
+pslr runs fleet-ci's tiered CI (rseo ADR 0012). `.gitlab-ci.yml` includes
 fleet-ci's `templates/r-package.yml`, pinned by commit SHA, and sets only
 package variables plus two `x-*` jobs; `.fleet-ci.yml` holds the local
 gate's settings, and `.fleet-ci/` is fleet-ci's vendored gate (re-run
@@ -76,7 +76,7 @@ reformat code unrelated to your change. The linter set and its deviations are in
 lint, spelling and `R CMD check` all pass it. The logo sweep added
 `man/figures/logo.svg` without re-running `devtools::document()`, and
 `man/pslr-package.Rd` stayed stale until it was fixed by hand (SEOR-nwfmerhu).
-`scripts/check-docs-drift.R`, seor's copy, regenerates both with roxygen2 and
+`scripts/check-docs-drift.R`, rseo's copy, regenerates both with roxygen2 and
 fails, printing the diff, when they or `DESCRIPTION` (whose `Collate` roxygen2
 writes from `@include` tags) differ from what is committed. It is a T1 cheap
 gate, so it runs on the gate's export of the pushed commit, never the working

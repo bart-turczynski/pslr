@@ -1,7 +1,7 @@
 # pslr's CRAN release deltas
 
 Follow the fleet checklist,
-[seor `design/release-checklist.md`](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/release-checklist.md).
+[rseo `design/release-checklist.md`](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/release-checklist.md).
 pslr's deltas:
 
 - **Step 3: refresh the bundled PSL snapshot first.** Before any release
