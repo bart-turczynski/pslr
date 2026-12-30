@@ -35,10 +35,8 @@ LinkingTo:
     cpp11
 Suggests:
     curl,
-    jsonlite,
     knitr,
     rmarkdown,
-    rosv,
     testthat (>= 3.2.0),
     withr
 Config/testthat/edition: 3

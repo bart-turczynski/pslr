@@ -34,9 +34,11 @@
 # oss_index_reported() in helper-security.R reads either.
 #
 # PORTING. This file is self-contained: copy it, and test-guide.R, verbatim
-# into another package's tests/testthat/, declare `curl` and `jsonlite` in
-# Suggests, and call guide_audit_description() where the package's
-# test-security.R called oysteR::audit_description().
+# into another package's tests/testthat/, and call guide_audit_description()
+# where the package's test-security.R called oysteR::audit_description().
+# .Rbuildignore keeps both out of the built package, so Suggests need not
+# name `curl` and `jsonlite`: fleet-ci's audit jobs install rosv, which needs
+# both.
 
 guide_component_report_url <-
   "https://api.guide.sonatype.com/api/v3/component-report"
