@@ -6,7 +6,7 @@ damaged cache. Read the first section before you upgrade.
 
 ## What can affect your code
 
-* The bundled Public Suffix List moves from upstream `46ae48ce` (2026-09-05) to `fb7b2f6c` (2026-12-23), 10,323 to 10,637 rules. **This changes query results for real domains.**
+* The bundled Public Suffix List moves from upstream `46ae48ce` (2026-09-05) to `fb7b2f6c` (2026-12-23), 10,323 to 10,637 rules. **This changes query results for real domains.** `rurl::get_domain()` and pagerankr's domain filters change with it.
 * **Breaking:** a cache last written by pslr 1.1.1 or earlier is no longer read. `psl_refresh()` downloads a current list; after that, `psl_cache_prune()` deletes the old files.
 * **Breaking:** a list with a one-label exception rule, such as `!com`, no longer loads. The official list has none.
 * **Breaking:** `psl_diff()` refuses a rule table with a rule that ends in a dot (`com.`) or a one-label exception (`!com`), as reading a list file does.
