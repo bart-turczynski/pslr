@@ -1,6 +1,6 @@
 # The fleet-ci local gate's settings: T0 (docs) and T1 (full) before every
 # push, run by .fleet-ci/gate in the fleet image (fleet-ci README, "The
-# .fleet-ci.yml file"; seor ADR 0012). Read from the pushed commit. The
+# .fleet-ci.yml file"; rseo ADR 0012). Read from the pushed commit. The
 # t2-locale and pages CI jobs read it too.
 version: 1
 
@@ -49,6 +49,8 @@ cheap_gates:
   - Rscript -e 'lints <- lintr::lint_package(); if (length(lints)) { print(lints); quit(status = 1) }'
   - sh scripts/check-readme-drift.sh
   - Rscript tools/check-urls.R
+  # The audits' offline tests: .Rbuildignore keeps them out of R CMD check.
+  - Rscript scripts/check-audit-tests.R
 
 # The case-folding legs of test-parser.R (PSLR-yomylzid) run where R can
 # switch LC_CTYPE to each locale in
@@ -83,8 +85,9 @@ locale_assertions:
 locale_legs:
   - C.UTF-8
 
-# The gate runs R CMD check with NOT_CRAN=true, so skip_on_cran() no longer
-# keeps these out of it. T2 runs both, as osv-audit and security-audit.
+# The live audits need the network, and one needs credentials. .Rbuildignore
+# keeps them out of R CMD check already; T2 runs them from the source tree, as
+# osv-audit and security-audit.
 # test-profile-rebuild.R's no-rebuild test skips unless the installed
 # punycoder is the version the bundled index records, and its skip reason
 # names both versions, so allowed_skips (exact reasons) cannot list it

@@ -4,7 +4,7 @@
 #
 # The merge gate is fleet-ci's: .fleet-ci/gate, run in the fleet Docker image
 # by the .fleet-ci/pre-push hook on every push (settings in .fleet-ci.yml;
-# seor ADR 0012). T0 (docs) and T1 (full) replace this script's former
+# rseo ADR 0012). T0 (docs) and T1 (full) replace this script's former
 # `standard`, `full`, `tests` and `docs` tiers; T2 (the weekly deep-check
 # schedule) and T3 (a RELEASE=1 web pipeline, a v* tag) replace `matrix` and
 # `cran`. docs/git-workflow.md has the tiers.

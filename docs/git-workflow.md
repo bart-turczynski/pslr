@@ -4,7 +4,7 @@ Hooks, the verify tiers, CI, and the one piece of project state that git does
 not carry on its own. For how to write the code these gates check, see
 [r-conventions.md](./r-conventions.md).
 
-pslr runs fleet-ci's tiered CI (seor ADR 0012). `.gitlab-ci.yml` includes
+pslr runs fleet-ci's tiered CI (rseo ADR 0012). `.gitlab-ci.yml` includes
 fleet-ci's `templates/r-package.yml`, pinned by commit SHA, and sets only
 package variables plus two `x-*` jobs; `.fleet-ci.yml` holds the local
 gate's settings, and `.fleet-ci/` is fleet-ci's vendored gate (re-run
@@ -17,7 +17,7 @@ template's.
 | --- | --- | --- |
 | hygiene hooks | pre-commit, at commit and at push | `.pre-commit-config.yaml`. At commit and again at push: the hygiene fixers (end of file, trailing whitespace, line endings), the large-file, merge-conflict, YAML, TOML and case-conflict checks, Air and codespell. At push only: the citation, BugReports, NEWS and toolchain checks, the `check-citation.py`, `check-bugreports.py`, `check-news.py` and `bestpractices-url.py` self-tests when those scripts change, and the warn-only `fleet-ci-hook-installed` check |
 | T0 | every push whose diff against `main` is docs-only (`docs/**/*.md`, `design/**/*.md`, `_pkgdown.yml`), locally, the pre-push hook | the gate's docs tier, `.fleet-ci/gate` in the fleet image (`fleet-r-idn2`): spelling and `pkgdown::check_pkgdown()` |
-| T1 | every other push, locally, the pre-push hook | the gate's full tier: on the host the NEWS heading and tag check (`scripts/check-news-version.sh`), then in the image punycoder rebuilt from source with libidn2 and asserted (the gate's own step on `fleet-r-idn2`), T0's checks, docs drift (`scripts/check-docs-drift.R`), lintr, README drift (`scripts/check-readme-drift.sh`), the URL check (`tools/check-urls.R`), one `R CMD check --as-cran` (`NOT_CRAN=true`, incoming checks off) under `LC_ALL=C.UTF-8` against the rebuilt punycoder, and the case-folding locale assertion on that check (`scripts/check-locale-legs.R`). Before docs drift, what `cpp11::cpp_register()` needs (decor) goes into the run library (`scripts/cpp-register-needs.R`) |
+| T1 | every other push, locally, the pre-push hook | the gate's full tier: on the host the NEWS heading and tag check (`scripts/check-news-version.sh`), then in the image punycoder rebuilt from source with libidn2 and asserted (the gate's own step on `fleet-r-idn2`), T0's checks, docs drift (`scripts/check-docs-drift.R`), lintr, README drift (`scripts/check-readme-drift.sh`), the URL check (`tools/check-urls.R`), the audits' offline tests (`scripts/check-audit-tests.R`), one `R CMD check --as-cran` (`NOT_CRAN=true`, incoming checks off) under `LC_ALL=C.UTF-8` against the rebuilt punycoder, and the case-folding locale assertion on that check (`scripts/check-locale-legs.R`). Before docs drift, what `cpp11::cpp_register()` needs (decor) goes into the run library (`scripts/cpp-register-needs.R`) |
 | T2 | the weekly `deep-check` schedule; every T3 run | `t2-check-release`, `t2-check-oldrel`, `t2-check-devel`, `t2-floor` (R 4.1.3), `t2-sanitizers` (R-hub clang-ASAN/UBSAN), `t2-locale` (the case-folding locales, a `LC_ALL=C.UTF-8` check and the assertion), `t2-ascran` (incoming on, its remote half off), `coverage` (fails below 95%), `osv-audit`, `security-audit`, `citation-version`, and pslr's `x-sanitizers-gcc` (gcc ASAN/UBSAN, natively on arm64) |
 | T3 | a `RELEASE=1` web pipeline on `main`; a `v*` tag | all of T2 plus `t3-manual` (the PDF manual) and pslr's `x-psl-upstream-check` (allowed to fail); the tag, or `RELEASE=1` on a tag, adds `pages` |
 
@@ -76,7 +76,7 @@ reformat code unrelated to your change. The linter set and its deviations are in
 lint, spelling and `R CMD check` all pass it. The logo sweep added
 `man/figures/logo.svg` without re-running `devtools::document()`, and
 `man/pslr-package.Rd` stayed stale until it was fixed by hand (SEOR-nwfmerhu).
-`scripts/check-docs-drift.R`, seor's copy, regenerates both with roxygen2 and
+`scripts/check-docs-drift.R`, rseo's copy, regenerates both with roxygen2 and
 fails, printing the diff, when they or `DESCRIPTION` (whose `Collate` roxygen2
 writes from `@include` tags) differ from what is committed. It is a T1 cheap
 gate, so it runs on the gate's export of the pushed commit, never the working
@@ -204,26 +204,24 @@ inherit it.
   `R CMD check` with `NOT_CRAN` unset and the former `tools/verify.sh
   standard` ran `test_local()` with it set; now one check, with
   `NOT_CRAN=true`, does both, so `test-profile-rebuild.R`'s `skip_on_cran()`
-  test runs in the T2 check legs (T1 excludes the file, below). The T2
-  check legs also run `test-osv.R` against OSV; T1 excludes it and
-  `test-security.R` (`.fleet-ci.yml`'s `exclude_tests`), and `osv-audit`
-  and `security-audit` run them.
-- **The live OSS Index audit runs only in `security-audit`; the OSV audit
-  runs in every suite-running job with `NOT_CRAN=true`.** `OSSINDEX_USER`
-  and `OSSINDEX_TOKEN` are project variables, but every R job the template
-  defines, and pslr's `x-*` jobs through `.fleet-r`'s `before_script`,
-  drops them unless `OSSINDEX_AUDIT_REQUIRED` is `true`, which
-  `security-audit` alone sets (fleet-ci `26d8e66`, the pinned template).
-  So `test-security.R`'s audit skips in `t2-check-release`,
-  `t2-check-oldrel`, `t2-check-devel`, `t2-locale`, `t2-sanitizers`,
-  `t3-manual` and `x-sanitizers-gcc`, and calls OSS Index
-  (Sonatype Guide's compatibility endpoint, through `helper-guide.R`'s
-  client since SEOR-xrxmvpnd) only in `security-audit`.
-  `test-osv.R` needs no credentials and calls osv.dev in all of those legs,
-  so an osv.dev outage turns them red, and on a `v*` tag that blocks
-  `pages`; a Guide outage, an HTTP 429 or a new OSS Index advisory turns
-  only `security-audit` red. The former CI set `NOT_CRAN` in the two audit
-  jobs only.
+  test runs in the T2 check legs (T1 excludes the file, below).
+- **The dependency audits run only in `osv-audit` and `security-audit`.**
+  `.Rbuildignore` keeps their files out of the built package, so no
+  `R CMD check` runs them. The two jobs read the source tree and install rosv
+  themselves; rosv brings curl and jsonlite. `coverage` and
+  `x-sanitizers-gcc` read the source tree too, but have neither rosv nor the
+  credentials, so both audits skip there. `OSSINDEX_USER` and
+  `OSSINDEX_TOKEN` are project variables, but every R job the template
+  defines, and pslr's `x-*` jobs through `.fleet-r`'s `before_script`, drops
+  them unless `OSSINDEX_AUDIT_REQUIRED` is `true`, which `security-audit`
+  alone sets. An osv.dev outage or a new OSV advisory turns only `osv-audit`
+  red; an outage of Sonatype Guide (the OSS Index compatibility endpoint,
+  called through `helper-guide.R`), an HTTP 429 or a new OSS Index advisory
+  only `security-audit`. Either blocks `pages` in a `v*` tag pipeline that
+  runs the audits; `PAGES=1` alone runs neither. T1 excludes the two live
+  audits (`.fleet-ci.yml`'s `exclude_tests`) and runs their offline tests,
+  `test-guide.R` and `test-security-allowlist.R`, through
+  `scripts/check-audit-tests.R`.
 - **`test-profile-rebuild.R` runs in T2 only.** Its no-rebuild test skips
   unless the installed punycoder is the version the bundled index records,
   and the skip reason names both versions. The gate fails on any skip not in

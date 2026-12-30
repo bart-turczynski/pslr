@@ -39,11 +39,10 @@
 #
 # WHERE THIS RUNS, AND WHY THE PRECONDITIONS ARE NOT ALWAYS SKIPS.
 #
-# Everywhere ordinary -- a local `testthat::test_local()`, a plain
-# `R CMD check --as-cran`, the T2 check legs -- a missing precondition is a
-# skip. That is right: a developer without OSS Index credentials is not a
-# security regression. Every CI job but one drops OSSINDEX_USER and
-# OSSINDEX_TOKEN before it runs, so the audit skips there.
+# Everywhere ordinary, such as a local `testthat::test_local()`, a missing
+# precondition is a skip. That is right: a developer without OSS Index
+# credentials is not a security regression. Every CI job but one drops
+# OSSINDEX_USER and OSSINDEX_TOKEN before it runs, so the audit skips there.
 #
 # Where the audit is the point, it is not right. A skip there reports success
 # having audited nothing, and a green result that audited nothing is worse than
@@ -54,12 +53,13 @@
 # nowhere else, and under it every precondition below becomes a hard failure
 # with a message naming what is missing.
 #
-# NOTE ON THE LOCAL GATE. `.fleet-ci.yml`'s `exclude_tests` drops this file
-# from the T1 gate, whose R CMD check runs with NOT_CRAN=true and fails on a
-# skip it does not allow: a developer without credentials would otherwise be
-# blocked, and this audit is the scheduled `security-audit` job's to run. The
+# No R CMD check runs this file: `.Rbuildignore` keeps it out of the built
+# package.
+#
+# NOTE ON THE LOCAL GATE. The T1 gate does not run this audit either: it needs
+# credentials, and it is the scheduled `security-audit` job's to run. The
 # offline allow-list tests are in test-security-allowlist.R, which the gate
-# does run.
+# runs through scripts/check-audit-tests.R.
 
 test_that("hard dependencies report only allow-listed OSS Index advisories", {
   # The dedicated, credentialed audit job. A precondition it cannot meet is a

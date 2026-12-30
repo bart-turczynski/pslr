@@ -1,7 +1,7 @@
 # pslr's CRAN release deltas
 
 Follow the fleet checklist,
-[seor `design/release-checklist.md`](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/release-checklist.md).
+[rseo `design/release-checklist.md`](https://gitlab.com/bart-turczynski/seor/-/blob/main/design/release-checklist.md).
 pslr's deltas:
 
 - **Step 3: refresh the bundled PSL snapshot first.** Before any release
@@ -88,11 +88,10 @@ regenerated artifacts and a summary of what changed (commit range, `list_date`,
 It never commits to `main`, never merges, and never touches `NEWS.md` or the
 package version — steps 1 to 3 above are still yours to do on that MR. It is
 deliberately separate from the check legs: network access stays out of what
-CRAN runs, and the check legs never fetch the PSL. They are not network-free,
-though: with `NOT_CRAN=true` they run `test-osv.R` against OSV
-(`docs/git-workflow.md`, "Gaps accepted in the fleet-ci migration"); only
-`security-audit` keeps the OSS Index credentials, so `test-security.R`
-skips in them. It shells out to `data-raw/update_psl.R` rather than
+CRAN runs, and the check legs never fetch the PSL. The dependency audits, which
+need the network too, are not in the built package, so the check legs don't run
+them (`docs/git-workflow.md`, "Gaps accepted in the fleet-ci migration"). It
+shells out to `data-raw/update_psl.R` rather than
 reimplementing regeneration, so the two paths cannot drift.
 
 There is no schedule firing it: it runs in every T3 pipeline (`RELEASE=1` on

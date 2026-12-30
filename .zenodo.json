@@ -30,7 +30,7 @@
     "rstats",
     "CRAN"
   ],
-  "notes": "Part of a three-package ecosystem for URL handling in R: pslr (Public Suffix List matching), punycoder (Punycode/IDNA), and rurl (URL parsing/normalization). pslr bundles a pinned snapshot of the Public Suffix List as its source of truth for registrable domains; that data (inst/extdata/) is distributed under the Mozilla Public License 2.0, separately from the MIT-licensed package code.",
+  "notes": "Part of a family of R packages for URL handling. pslr (Public Suffix List matching) builds on punycoder (Punycode/IDNA); rurl (URL parsing/normalization) and ssrfr (protection against server-side request forgery) build on pslr. pslr bundles a pinned snapshot of the Public Suffix List as its source of truth for registrable domains; that data (inst/extdata/) is distributed under the Mozilla Public License 2.0, separately from the MIT-licensed package code.",
   "related_identifiers": [
     {
       "identifier": "https://CRAN.R-project.org/package=pslr",
@@ -46,6 +46,12 @@
     },
     {
       "identifier": "https://CRAN.R-project.org/package=rurl",
+      "relation": "isRequiredBy",
+      "resource_type": "software",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://CRAN.R-project.org/package=ssrfr",
       "relation": "isRequiredBy",
       "resource_type": "software",
       "scheme": "url"

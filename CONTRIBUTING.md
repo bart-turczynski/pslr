@@ -39,8 +39,8 @@ gate by hand on `HEAD`:
 
 The gate checks the committed tree, never uncommitted edits. Its full tier
 rebuilds punycoder with libidn2, then runs docs drift, lintr, spelling, README
-drift, the URL check, the NEWS heading and tag check, one
-`R CMD check --as-cran` and the case-folding locale assertion. See
+drift, the URL check, the dependency audits' offline tests, the NEWS heading and
+tag check, one `R CMD check --as-cran` and the case-folding locale assertion. See
 [docs/git-workflow.md](docs/git-workflow.md) for every tier, the CI jobs and
 the project settings they depend on.
 
