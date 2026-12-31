@@ -57,6 +57,7 @@ damaged cache. Read the first section before you upgrade.
 * `psl_use("cache")` stops and keeps the active list when another process deletes files of the cached one meanwhile, instead of activating a list without metadata.
 * pslr no longer deletes files in another folder when the name of the cache folder contains `[`, `*` or `?`.
 * No error quotes a refused address that may hold a login, such as `user:password@host`, and a cache record with such an address counts as damaged.
+* `psl_refresh()` reads the headers of a response in time proportional to their length.
 * `psl_reminder()` names `every` in the error when it is above 2147483647 days.
 
 ## Queries and list files

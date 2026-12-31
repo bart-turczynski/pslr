@@ -95,7 +95,9 @@ psl_normalize_headers <- function(headers) {
   if (!is.character(headers) || is.null(names(headers))) {
     stop("Headers must be a named character vector.", call. = FALSE)
   }
-  fields <- psl_ascii_lower(trimws(psl_escape_invalid_utf8(names(headers))))
+  fields <- psl_ascii_lower(
+    psl_trim_space(psl_escape_invalid_utf8(names(headers)))
+  )
   values <- psl_trim_bytes(unname(headers))
   singleton <- fields %in% psl_singleton_validator_fields
   repeated <- singleton & fields %in% fields[duplicated(fields)]
@@ -129,6 +131,16 @@ psl_trim_bytes <- function(x) {
   out <- gsub("^[ \t\r\n]+|[ \t\r\n]+$", "", x, useBytes = TRUE)
   Encoding(out) <- Encoding(x)
   out
+}
+
+# trimws(x), in time in line with the length of the text. The lookbehind lets
+# the second pattern start only at the first character of a run, which is where
+# the leftmost match of trimws()'s own pattern starts, so the results are equal,
+# errors on unreadable text included. psl_trim_bytes() is for the bytes a server
+# sent, before they are known to be text.
+psl_trim_space <- function(x) {
+  x <- sub("^[ \t\r\n]+", "", x, perl = TRUE)
+  sub("(?<![ \t\r\n])[ \t\r\n]+$", "", x, perl = TRUE)
 }
 
 # Does each element of `x` hold only ASCII bytes?

@@ -197,6 +197,44 @@ test_that("delta-seconds accepts only non-negative integers", {
   expect_equal(psl_delta_seconds(NULL), NA_integer_)
 })
 
+test_that("a long header is read in time in line with its length", {
+  skip_on_cran()
+  # Milliseconds of CPU time each. The limit is far above that, so that a slow
+  # machine passes too.
+  long <- function(from, to) paste0(from, strrep(" \t", 32768L), to)
+  cpu <- function(expr) system.time(expr)[["user.self"]]
+
+  expect_lt(cpu(seconds <- psl_delta_seconds(long("1", "2"))), 5)
+  expect_identical(seconds, NA_integer_)
+
+  expect_lt(
+    cpu(try(
+      psl_redirect_target("https://a.test/", long("/a", "b")),
+      silent = TRUE
+    )),
+    5
+  )
+
+  headers <- stats::setNames("60", long("x", "y"))
+  expect_lt(cpu(read <- psl_normalize_headers(headers)), 5)
+  expect_identical(read, headers)
+})
+
+test_that("psl_trim_space() trims as trimws() does", {
+  x <- c(
+    all = " \t\r\n ",
+    none = "",
+    na = NA,
+    ends = "\t a b \r\n",
+    inner = "a \t b",
+    other = "\f a \v",
+    utf8 = " \u00fc \u00a0 ",
+    latin1 = " \xfc "
+  )
+  Encoding(x[["latin1"]]) <- "latin1"
+  expect_identical(psl_trim_space(x), trimws(x))
+})
+
 test_that("remaining freshness is max-age minus Age", {
   expect_equal(psl_remaining_freshness("max-age=600", "100"), 500)
   expect_equal(psl_remaining_freshness("max-age=600", NA_character_), 600)
