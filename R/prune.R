@@ -7,7 +7,7 @@
 # old lists, by the same rule and a stricter one of its own: see "After a
 # refresh" below.
 #
-# A prune also removes what pslr 1.1.1 and earlier left in the cache directory, a
+# A prune also removes what pslr 1.1.1 and earlier left in the cache, a
 # format this version does not read. Those files are recognized by exact name
 # only, and go only once the cache holds a selection that verifies, so a user
 # is never left with neither cache.
@@ -394,9 +394,8 @@ psl_prune_remove <- function(collectable, leftovers) {
 # Entry point
 # ---------------------------------------------------------------------------
 
-# What the records say about the lists in the cache: which are `published`, which
-# of them a record names, whether a newer pslr wrote anything here, and the
-# `problem` that forbids to delete any list, or NULL.
+# Which lists are published, which a record names, whether a newer pslr wrote
+# anything here, and the problem that prevents deletion, if any.
 psl_prune_survey <- function() {
   published <- psl_snapshots_published()
   references <- psl_prune_references()

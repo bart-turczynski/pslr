@@ -334,13 +334,11 @@ psl_diff_frame <- function(old, new) {
 #' no dates and downloads no history. Installing the package performs no
 #' request and provides only the bundled snapshot; local collection begins at
 #' the first explicit [psl_refresh()], which retains each distinct validated
-#' download as an immutable file. Each refresh deletes the oldest ones: by
-#' default it keeps the 10 newest besides those in use, and
-#' `psl_refresh(keep = Inf)` keeps them all. To compare with an older list later,
-#' pass `keep` at every refresh, or copy the file. [psl_snapshots()] lists what
-#' is resolvable, with a `path` for each set of stored bytes; any of those
-#' paths, or any historical revision the caller materializes as a file by other
-#' means, can be passed here directly.
+#' download as an immutable file. A successful refresh keeps the 10 newest
+#' unreferenced lists by default, plus those in use. To keep older lists for
+#' comparison, call `psl_refresh(keep = Inf)` every time or copy the files.
+#' [psl_snapshots()] gives a `path` for each set of stored bytes. You can pass
+#' any of those paths here, or a historical revision you saved yourself.
 #'
 #' @section Change semantics:
 #' A rule's *logical identity* is its canonical labels with the leading `*.` or
