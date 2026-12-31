@@ -15,6 +15,7 @@ damaged cache. Read the first section before you upgrade.
 * An IPv4 address in full-width digits or with ideographic full stops is `NA`, like the same address in ASCII.
 * `psl_use("path")`, `psl_engine("path")` and `psl_diff()` refuse a compressed list file, and one with more than 100,000 lines. The official list has about 17,000.
 * `psl_use("cache")` and `psl_diff("bundled", "cache")` stop when the record of the selected list is damaged, instead of using an older list. To repair it, run `psl_refresh()` with the address you used before.
+* **Breaking:** a successful `psl_refresh()` now deletes old cached lists. It keeps the 10 newest unreferenced lists plus those in use. `keep = Inf` keeps every list (#47).
 * `psl_cache_prune()` also deletes files that pslr 1.1.1 or earlier left; their rows in the result have `NA` as `checksum`.
 
 ## New
