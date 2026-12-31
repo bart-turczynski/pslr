@@ -176,6 +176,28 @@ test_that("a selected list stays while another source is refreshed (#47)", {
   expect_identical(unname(is_saved(lists)), rep(c(FALSE, TRUE), c(2L, 10L)))
 })
 
+test_that("a refresh checks the selection again before publication (#47)", {
+  for (damaged in c(FALSE, TRUE)) {
+    local_pslr_clean()
+    lists <- save_lists(1:3)
+    save_selection(lists[1L])
+    local_fake_transport(list(list(path = write_test_list())))
+    scripted <- getOption("pslr.transport")
+    withr::local_options(pslr.transport = function(request) {
+      save_selection(lists[2L])
+      if (damaged) {
+        damage_newest(psl_selection_stream_dir())
+      }
+      scripted(request)
+    })
+
+    result <- psl_refresh(keep_url, keep = 0)
+    expect_identical(psl_cache_selection()$checksum, result$checksum)
+    # Both selections stay. Damage that publication repaired spares all three.
+    expect_identical(unname(is_saved(lists)), c(TRUE, TRUE, damaged))
+  }
+})
+
 test_that("a refresh spares the list active before activation (#47)", {
   local_pslr_clean()
   local_fake_transport(list(
