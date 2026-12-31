@@ -237,21 +237,21 @@ psl_same_origin <- function(a, b) {
 # worse failure mode than an explicit "supply the target yourself". The
 # resolved target must pass the full URL policy and stay same-origin.
 psl_redirect_target <- function(current_url, location) {
-  # Marked, because trimws() stops on unmarked UTF-8 in an EUC-JP session.
+  # Marked, because sub() stops on unmarked UTF-8 in an EUC-JP session.
   if (is.character(location)) {
     location <- psl_readable_text(location)
   }
   usable <- is.character(location) &&
     length(location) == 1L &&
     !is.na(location) &&
-    nzchar(trimws(location))
+    nzchar(psl_trim_space(location))
   if (!usable) {
     stop(psl_refresh_url_policy_error(
       "Refresh refused: the server sent a redirect without a usable Location.",
       request_url = current_url
     ))
   }
-  location <- trimws(location)
+  location <- psl_trim_space(location)
   target <- if (grepl("^[A-Za-z][A-Za-z0-9+.-]*://", location)) {
     location
   } else if (startsWith(location, "//")) {

@@ -224,7 +224,7 @@ psl_delta_seconds <- function(value) {
   if (!is.character(value) || length(value) != 1L || is.na(value)) {
     return(NA_integer_)
   }
-  value <- trimws(value)
+  value <- psl_trim_space(value)
   if (!grepl("^[0-9]+$", value)) {
     return(NA_integer_)
   }
