@@ -457,66 +457,91 @@ psl_prune_locked <- function(keep) {
 #     repairs what it can, so this has to be asked before as well. A damaged
 #     record that a newer, readable one has replaced says nothing about today
 #     and doesn't count, as in a prune;
-#   * so does a link anywhere in the cache folder, whose target pslr did not
-#     choose;
+#   * so does a link anywhere in the cache folder, or a folder that might
+#     hide one;
 #   * a list goes only when it is whole, its age is known and its bytes are the
 #     published ones, so half a list, or a file pslr did not write, stays; and
-#   * what a record named when the refresh began stays until the next refresh,
-#     because another session may have resolved it a moment ago.
+#   * what a record or this session used at the start or just before the
+#     commit stays, even if the refresh replaced it.
 #
 # It never waits for another session, and never says anything: the refresh is
 # done by then, and the next one tries again.
 
-# Is there something in the cache folder that pslr never makes: a link, or a
-# record without content? A pipe looks like the latter, and reading one would
-# wait for ever. This looks into every folder, and never follows a link.
-psl_prune_has_foreign <- function() {
+# Look for links one level at a time, without following them. list.files()
+# silently skips folders it cannot read, so check permission at every level.
+psl_prune_can_inspect <- function() {
   dirs <- psl_cache_dir()
   while (length(dirs)) {
+    if (any(file.access(dirs, 5L) != 0L)) {
+      return(FALSE)
+    }
     paths <- list.files(dirs, all.files = TRUE, full.names = TRUE, no.. = TRUE)
-    records <- paths[endsWith(paths, ".rds")]
-    if (any(psl_is_link(paths)) || !all(file.size(records) > 0)) {
-      return(TRUE)
+    if (any(psl_is_link(paths))) {
+      return(FALSE)
     }
     dirs <- paths[dir.exists(paths)]
   }
-  FALSE
+  TRUE
 }
 
-# Is the record of this list damaged, or does it state another size than the
-# list has? Where the list itself is not what was published, the record is not to
-# blame.
+# A missing half stays. A record must describe this cache file, which can
+# never be empty. If the bytes have changed, leave them alone as well.
 psl_prune_descriptor_damaged <- function(checksum) {
   descriptor <- psl_classify_snapshot_descriptor(checksum)
-  bytes <- psl_snapshot_bytes_path(checksum)
   if (!identical(descriptor$status, "ok")) {
-    return(identical(descriptor$status, "damaged"))
+    return(!identical(descriptor$status, "missing"))
   }
-  isTRUE(file.size(bytes) > 0) &&
-    !psl_snapshot_size_matches(bytes, descriptor$record) &&
-    psl_verify_checksum(bytes, checksum)
+  record <- descriptor$record
+  bytes <- psl_snapshot_bytes_path(checksum)
+  size <- file.size(bytes)
+  !identical(record$storage, "cache") ||
+    !identical(record$path, basename(bytes)) ||
+    record$size == 0L ||
+    isTRUE(size == 0) ||
+    (isTRUE(size != record$size) && psl_verify_checksum(bytes, checksum))
 }
 
-# `psl_prune_survey()`, or NULL when anything in the cache is in doubt.
+# Check each descriptor once for both damage and newer formats.
 psl_prune_certain_survey <- function() {
-  if (psl_prune_has_foreign()) {
+  if (!psl_prune_can_inspect()) {
     return(NULL)
   }
-  survey <- psl_prune_survey()
-  damaged <- vapply(survey$published, psl_prune_descriptor_damaged, logical(1L))
-  if (is.null(survey$problem) && !any(damaged)) survey
+  refs <- psl_prune_references()
+  if (refs$newer || !is.null(refs$damage)) {
+    return(NULL)
+  }
+  published <- psl_snapshots_published()
+  if (!any(vapply(published, psl_prune_descriptor_damaged, logical(1L)))) {
+    list(published = published, referenced = refs$checksums)
+  }
 }
 
-# What the records name before a refresh changes them, or NULL when nothing may
-# be deleted after it.
-psl_prune_before_refresh <- function(keep) {
-  if (is.infinite(keep)) {
-    return(NULL)
-  }
+# A busy cache or any problem during cleanup leaves the refresh alone.
+psl_prune_try <- function(expr) {
   tryCatch(
-    suppressWarnings(psl_prune_certain_survey()$referenced),
+    {
+      # A suspended refresh may already have lost its source lock.
+      psl_lock_assert_owned()
+      psl_with_publish_lock(expr, timeout = 0, on_busy = "null")
+    },
+    warning = \(w) NULL,
     error = \(e) NULL
   )
+}
+
+# Take a consistent reading at the start and again just before publication.
+# NULL at either point rules out deletion, even if the commit repairs a record.
+psl_prune_before_refresh <- function(keep, spared = character()) {
+  if (is.infinite(keep) || is.null(spared)) {
+    return(NULL)
+  }
+  psl_prune_try({
+    survey <- psl_prune_certain_survey()
+    psl_lock_assert_owned()
+    if (!is.null(survey)) {
+      c(spared, survey$referenced, psl_prune_active_checksum())
+    }
+  })
 }
 
 # Are both halves there, do the bytes match, and is it known how old the list
@@ -551,22 +576,11 @@ psl_prune_after_refresh <- function(keep, before, current) {
   if (is.null(before)) {
     return(invisible(NULL))
   }
-  tryCatch(
-    suppressWarnings(
-      if (length(psl_snapshots_published()) > keep) {
-        psl_with_publish_lock(
-          {
-            outdated <- psl_prune_outdated(keep, c(before, current))
-            psl_lock_assert_owned()
-            psl_prune_remove(outdated, character())
-          },
-          timeout = 0,
-          on_busy = "null"
-        )
-      }
-    ),
-    error = \(e) NULL
-  )
+  psl_prune_try({
+    outdated <- psl_prune_outdated(keep, c(before, current))
+    psl_lock_assert_owned()
+    psl_prune_remove(outdated, character())
+  })
   invisible(NULL)
 }
 

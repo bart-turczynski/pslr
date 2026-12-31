@@ -176,6 +176,21 @@ test_that("a selected list stays while another source is refreshed (#47)", {
   expect_identical(unname(is_saved(lists)), rep(c(FALSE, TRUE), c(2L, 10L)))
 })
 
+test_that("a refresh spares the list active before activation (#47)", {
+  local_pslr_clean()
+  local_fake_transport(list(
+    list(path = write_test_list("net")),
+    list(path = write_test_list("org"))
+  ))
+  active <- psl_refresh(keep_url, activate = TRUE)$checksum
+  current <- psl_refresh(keep_url, force = TRUE)$checksum
+  old <- save_list(1)
+  psl_refresh(keep_url, activate = TRUE, keep = 0)
+  expect_identical(psl_version()$checksum, current)
+  expect_true(is_saved(active))
+  expect_false(is_saved(old))
+})
+
 test_that("a refresh that finds nothing new cleans up as well (#47)", {
   for (what in c("skipped_recently", "not_modified", "downloaded_unchanged")) {
     local_pslr_clean()
@@ -273,6 +288,21 @@ test_that("the refresh after a repaired record cleans up again (#47)", {
   expect_identical(unname(is_saved(lists)), rep(c(FALSE, TRUE), c(2L, 10L)))
 })
 
+test_that("a record must name its own cache file before cleanup (#47)", {
+  for (field in c("storage", "path")) {
+    local_pslr_clean()
+    local_fake_transport()
+    lists <- save_lists(1:2)
+    path <- psl_snapshot_descriptor_path(lists[1L])
+    record <- readRDS(path)
+    record[[field]] <- if (field == "path") "other.dat" else "bundled"
+    saveRDS(record, path)
+    expect_no_warning(result <- psl_refresh(keep_url, keep = 0))
+    expect_s3_class(result, "psl_refresh_result")
+    expect_true(all(is_saved(lists)), info = field)
+  }
+})
+
 test_that("only a whole list that pslr saved goes (#47)", {
   local_pslr_clean()
   local_fake_transport()
@@ -359,34 +389,68 @@ test_that("a link in the cache folder means that nothing goes (#47)", {
   }
 })
 
-test_that("a damaged record that a newer one replaced does not count (#47)", {
+test_that("an unreadable folder can hide a link to a list (#47)", {
+  skip_on_os("windows")
   local_pslr_clean()
   local_fake_transport()
-  lists <- save_lists(1:12)
-  save_source(lists[1L])
-  damage_newest(psl_source_stream_dir(mirror_url))
-  save_source(lists[2L])
-  psl_refresh(keep_url, keep = 0)
-  expect_identical(unname(is_saved(lists)), seq_along(lists) == 2L)
+  lists <- save_lists(1:2)
+  dir <- file.path(psl_cache_dir(), "mine")
+  dir.create(dir)
+  link <- file.path(dir, "list.dat")
+  expect_true(file.symlink(psl_snapshot_bytes_path(lists[1L]), link))
+  withr::defer(Sys.chmod(dir, "0700"))
+  Sys.chmod(dir, "0111")
+  skip_if(file.access(dir, 4L) == 0L, "can still list the folder")
+  expect_no_warning(result <- psl_refresh(keep_url, keep = 0))
+  expect_s3_class(result, "psl_refresh_result")
+  expect_true(all(is_saved(lists)))
+})
+
+test_that("a damaged record that a newer one replaced does not count (#47)", {
+  for (empty in c(TRUE, FALSE)) {
+    local_pslr_clean()
+    local_fake_transport()
+    lists <- save_lists(1:2)
+    save_source(lists[1L])
+    save_source(lists[2L])
+    dir <- psl_source_stream_dir(mirror_url)
+    old <- file.path(dir, psl_generation_name(1L))
+    if (empty) {
+      file.create(old)
+    } else {
+      writeLines("not a record", old)
+    }
+    psl_refresh(keep_url, keep = 0)
+    expect_identical(unname(is_saved(lists)), c(FALSE, TRUE))
+  }
 })
 
 test_that("a refresh does not wait for a pipe in place of a file (#47)", {
   skip_on_os("windows")
   skip_if(!nzchar(Sys.which("mkfifo")), "no mkfifo")
-  where <- list(psl_snapshot_descriptor_path, psl_snapshot_bytes_path)
-  for (path_of in where) {
+  for (what in c("record", "upper case", "bytes", "zero size")) {
     local_pslr_clean()
-    lists <- save_lists(1:12)
-    path <- path_of(lists[5L])
+    lists <- save_lists(1:2)
+    record <- psl_snapshot_descriptor_path(lists[1L])
+    bytes <- psl_snapshot_bytes_path(lists[1L])
+    if (what == "zero size") {
+      descriptor <- readRDS(record)
+      descriptor$size <- 0L
+      saveRDS(descriptor, record)
+    }
+    path <- if (what %in% c("record", "upper case")) record else bytes
     unlink(path)
+    if (what == "upper case") {
+      path <- sub("[.]rds$", ".RDS", path)
+    }
     stopifnot(system2("mkfifo", shQuote(path)) == 0L)
+    # On a case-sensitive disk the upper-case name is a different file.
+    if (!file.exists(record)) {
+      next
+    }
     # In another session, which can be stopped.
-    out <- run_other_session(c(
-      fake_refresh_lines(write_test_list(), keep_url, keep = 0),
-      "cat('done')"
-    ))
-    expect_match(out, "done", all = FALSE)
-    expect_true(file.exists(path))
+    run_other_session(fake_refresh_lines(write_test_list(), keep_url, 0))
+    expect_true(all(is_saved(lists)), info = what)
   }
 })
 
@@ -451,23 +515,28 @@ test_that("two sessions that refresh keep each other's lists (#47)", {
   theirs <- write_test_list("org")
   lists <- save_lists(1:12)
   save_source(lists[1L], keep_url)
+  save_source(lists[2L], mirror_url)
+  save_selection(lists[2L])
   local_fake_transport(list(list(path = mine)))
   scripted <- getOption("pslr.transport")
   # The other session refreshes another source, and cleans up, while this one
   # waits for its answer.
   withr::local_options(pslr.transport = function(request) {
     run_other_session(fake_refresh_lines(theirs, mirror_url, keep = 3))
+    selected <- psl_cache_selection()$checksum
+    expect_identical(selected, psl_source_checksum(theirs))
     expect_identical(
       unname(is_saved(lists)),
-      rep(c(TRUE, FALSE, TRUE), c(1L, 8L, 3L))
+      rep(c(TRUE, FALSE, TRUE), c(2L, 7L, 3L))
     )
     scripted(request)
   })
   result <- psl_refresh(keep_url, force = TRUE, keep = 0)
   expect_identical(result$checksum, psl_source_checksum(mine))
-  # The list this source named until now stays until the next refresh.
+  # Both lists named at the start stay, including the one replaced during
+  # the download.
   expect_setequal(
     psl_snapshots_published(),
-    c(lists[1L], result$checksum, psl_source_checksum(theirs))
+    c(lists[1:2], result$checksum, psl_source_checksum(theirs))
   )
 })

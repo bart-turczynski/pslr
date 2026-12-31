@@ -152,6 +152,13 @@ psl_store_classify <- function(path, generation, validate) {
     message = NA_character_,
     record = NULL
   )
+  # An empty file cannot hold a record. Classify it without opening it: a
+  # named pipe also reports zero bytes and opening it could wait for a writer.
+  if (isTRUE(file.size(path) == 0)) {
+    entry$reason <- "unreadable"
+    entry$message <- "The record is empty."
+    return(entry)
+  }
   # Wrapped, so that a stored condition object is not taken for a failed read.
   read <- tryCatch(
     list(value = readRDS(path)),

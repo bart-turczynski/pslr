@@ -566,17 +566,21 @@ snapshot, compiled matcher, and bounded cache. Query functions accept it through
 `engine`; constructing or querying one never switches the process-wide default.
 The compiled external pointer does not serialize across R sessions or workers.
 
-After every successful outcome `psl_refresh()` deletes old snapshots: the `keep`
-most recently first-retrieved ones that nothing references stay (10 by default,
-`Inf` for all), older ones go. What counts as referenced is decided by the same
-code as in `psl_cache_prune()`. In addition, the snapshot of this refresh and
-everything a record named before it stay. Nothing is deleted when, before or
-after the refresh, any stream or snapshot descriptor is damaged or in a newer
-format, or anything below the cache folder is a link; nor when the publication
-lock is not free at once. As in a prune, a damaged generation behind a readable
-newer one is no damage. Only a snapshot with both files, whose
-bytes match its checksum, is deleted. A failure in this step never changes the
-outcome of the refresh and is not reported.
+After every successful outcome `psl_refresh()` keeps the `keep` newest
+unreferenced snapshots by first download (10 by default, `Inf` for all).
+It also spares the result of this refresh and every snapshot selected, active
+in this session or named by a source at any of three checks. These run at the
+start, before publication and after activation. Each takes the publication
+lock without waiting and releases it before any network request.
+
+If any check cannot take the lock, list a folder or rule out a symbolic link
+below the cache folder, no snapshot is deleted. The same applies to a newer
+record format, a damaged current record or a descriptor that contradicts its
+cache file, even if the refresh repairs it. A damaged older generation,
+including an empty file, does not count once a valid newer one replaces it.
+Only complete snapshots with a known first download and matching checksum
+qualify for deletion. Cleanup failures are silent and leave the refresh result
+unchanged.
 
 `psl_cache_prune()` removes content-addressed snapshots from the user cache that
 nothing still references. It always retains the selected cache snapshot, every

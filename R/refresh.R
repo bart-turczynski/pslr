@@ -74,10 +74,9 @@ psl_verify_checksum <- function(path, expected) {
 # `psl_refresh()` is the composition point of the v2 freshness subsystem, and
 # the order of its steps is the contract:
 #
-#   1. take the per-source lock and hold it from the first state read through
-#      the commit, INCLUDING the network time -- that is what serializes
-#      same-source refreshes and stops an older concurrent response from
-#      overwriting newer state;
+#   1. note what cleanup must spare, then hold the per-source lock through
+#      the commit, including the network time, so that an older concurrent
+#      response cannot overwrite newer state;
 #   2. read the current source state;
 #   3. run the transition machine, which decides the outcome and validates any
 #      response body before it is referenced;
@@ -258,7 +257,8 @@ psl_refresh_commit <- function(
   now,
   force,
   activate,
-  keep
+  keep,
+  before
 ) {
   psl_check_empty_dots(...)
   destfile <- psl_refresh_destfile()
@@ -271,7 +271,8 @@ psl_refresh_commit <- function(
     force = force
   )
   engine <- if (activate) psl_refresh_engine_classed(plan) else NULL
-  before <- psl_prune_before_refresh(keep)
+  # The commit can repair damage that appeared during the download.
+  before <- psl_prune_before_refresh(keep, before)
   psl_commit_plan_classed(request_url, plan)
   published <- psl_read_snapshot_descriptor(plan$checksum)
   if (!is.null(engine)) {
@@ -294,7 +295,8 @@ psl_refresh_locked <- function(
   now,
   force,
   activate,
-  keep
+  keep,
+  before
 ) {
   psl_check_empty_dots(...)
   psl_refuse_newer_cache(request_url)
@@ -313,7 +315,8 @@ psl_refresh_locked <- function(
       now = now,
       force = force,
       activate = activate,
-      keep = keep
+      keep = keep,
+      before = before
     ),
     pslr_refresh_error = function(cnd) {
       if (!damaged) {
@@ -376,12 +379,10 @@ psl_check_refresh_dots <- function(...) {
 #'   elapsed makes no request at all, respecting upstream download guidance.
 #'   `TRUE` bypasses that local window only; the request it then makes still
 #'   carries a validator when one is available.
-#' @param keep How many older lists stay in the cache after a successful
-#'   refresh, as a single non-negative whole number. Lists that are in use in
-#'   this session, selected or named by a source always stay and don't count.
-#'   The default keeps the 10 that were downloaded most recently and deletes the
-#'   rest; `Inf` keeps every list. A list that was downloaded more than once
-#'   counts from its first download.
+#' @param keep How many older lists to keep after a successful refresh, as a
+#'   single non-negative whole number. The default keeps the 10 most recently
+#'   downloaded lists that nothing refers to. Use `Inf` to keep every list.
+#'   A list downloaded more than once counts from its first download.
 #'
 #' @details
 #' A refresh has exactly four successful outcomes:
@@ -411,16 +412,20 @@ psl_check_refresh_dots <- function(...) {
 #' A refused address is a `pslr_refresh_url_policy_error`, and a list that
 #' cannot be saved a `pslr_refresh_publication_error`.
 #'
-#' Every successful outcome, a skip included, ends with deleting old lists, as
-#' `keep` says. The list of this refresh and the one it replaced always stay,
-#' the replaced one at least until the next refresh. Nothing is deleted when a
-#' record in the cache is damaged, also if this refresh repairs it, or was
-#' written by a newer pslr, when there is a symbolic link anywhere in the cache
-#' folder, or while another R session is changing the cache. A file that is not a complete, undamaged list saved by pslr stays as
-#' well. In all these cases the refresh succeeds without a message, and
-#' [psl_cache_prune()] is the way to clean up: it warns when a damaged record of
-#' a source or of the selected list stops it as well. Another R session that
-#' uses a deleted list goes on with the rules it holds in memory.
+#' Every successful outcome, including a skip, can delete old lists. The list
+#' of this refresh always stays. So does every list selected, active in this
+#' session or named by a source at the start, just before publication or at
+#' cleanup. Another R session can keep using rules it already has in memory.
+#'
+#' Cleanup skips deletion if the cache is busy, a folder cannot be listed or
+#' there is a symbolic link below the cache folder. A newer record format or
+#' a damaged current record also stops deletion, even if this refresh repairs
+#' the record. A valid newer record can replace a damaged one. Only complete
+#' lists with a known age and matching checksum can be deleted.
+#'
+#' Cleanup problems leave the refresh successful and produce no message.
+#' [psl_cache_prune()] warns when a damaged record of a source or the selected
+#' list prevents it from deleting lists.
 #'
 #' If a newer version of pslr has written the records of this source or of the
 #' selected list in a format this version cannot read, no request is made,
@@ -455,6 +460,9 @@ psl_refresh <- function(
   # Checked again under the source lock. Here it comes before the lock, which
   # is a folder in the cache, so that not even that changes.
   psl_refuse_newer_cache(request_url)
+  # Another refresh may replace a selection while we wait for the source
+  # lock or download the list. Take this reading now, outside the lazy call.
+  before <- psl_prune_before_refresh(keep)
   # One clock read per public call; every persisted timestamp derives from it.
   now <- psl_now()
   result <- psl_refresh_with_busy(psl_with_source_lock(
@@ -464,7 +472,8 @@ psl_refresh <- function(
       now = now,
       force = force,
       activate = activate,
-      keep = keep
+      keep = keep,
+      before = before
     )
   ))
   invisible(result)

@@ -357,9 +357,10 @@ scheduled refresh stages new bytes, and a session uses them after
 ### Snapshots, retention, and pruning
 
 Every distinct validated download is stored under its checksum. A successful
-`psl_refresh()` then deletes the oldest ones: it keeps the 10 newest, and in
-addition every list that is selected, active in this session, or named by a
-source. Pass `keep` at every refresh to keep another number, or all of them:
+`psl_refresh()` keeps the 10 newest unreferenced lists by first download and
+deletes older ones. A list selected, active in this session or named by a
+source stays, even if the refresh replaces it. If pslr cannot check the cache,
+it skips cleanup. Pass `keep` at every refresh to keep more, fewer or all lists.
 
 ```{r, eval = FALSE}
 psl_refresh(keep = 50)

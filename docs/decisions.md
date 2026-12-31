@@ -660,18 +660,19 @@ that nothing refers to and deletes older ones. `keep` changes the number, and
 the user pruned it. CRAN's policy asks packages that use `tools::R_user_dir()` to
 keep it small and to remove outdated material.
 
-**Consequences.** This deletes files nobody named, so a doubt keeps them. The
-clean-up shares `psl_cache_prune()`'s answer to what is referenced, and is
-stricter in four ways: a damaged descriptor, a record that this very refresh
-repaired, or a link stops it; it deletes only whole lists whose bytes match their
-checksum; it spares what a record named before the refresh; and it gives way to
-any session that holds the publish lock. A cache folder that is itself a link is
-the user's choice of a place, not a doubt. A damaged generation that a newer one
-replaced is none either: otherwise one repair would stop the clean-up of a source
-that is never refreshed again. It is silent, because a refresh that worked must
-not look like one that failed, least of all under `options(warn = 2)`. The cost
-is that such a cache grows without a word, until the damage is repaired or the
-user prunes; a prune warns about a damaged stream, but not about a link or a
-damaged descriptor. It cannot see which list
-another session holds in memory. Ref: `R/prune.R`, `R/refresh.R`; PRD §7.4.
+**Consequences.** Another session can replace a selection while this one
+downloads a list. A refresh can also switch the active list or repair a record.
+So cleanup protects the result and all lists selected, active in this session
+or named by a source at the start, just before publication or at cleanup.
+It can only see what another session uses through the records on disk.
+
+Each check gives way to a session holding the publish lock. A link below the
+cache folder, a folder that cannot be listed, a newer format or a damaged
+current record stops deletion. A descriptor must name its own cache file.
+Only whole lists with a known age and matching checksum can go. The user can
+choose a link as the cache folder itself. A valid newer generation supersedes
+an unreadable one, even an empty file, so a repair lets cleanup resume on the
+next refresh. Cleanup stays silent even under `options(warn = 2)`. The cache
+can grow until the user repairs it or calls `psl_cache_prune()`, which warns
+about a damaged stream. Ref: `R/prune.R`, `R/refresh.R`; PRD §7.4.
 Status: **accepted** (2026-12-31, #47).

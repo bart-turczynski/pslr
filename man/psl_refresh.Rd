@@ -35,12 +35,10 @@ elapsed makes no request at all, respecting upstream download guidance.
 \code{TRUE} bypasses that local window only; the request it then makes still
 carries a validator when one is available.}
 
-\item{keep}{How many older lists stay in the cache after a successful
-refresh, as a single non-negative whole number. Lists that are in use in
-this session, selected or named by a source always stay and don't count.
-The default keeps the 10 that were downloaded most recently and deletes the
-rest; \code{Inf} keeps every list. A list that was downloaded more than once
-counts from its first download.}
+\item{keep}{How many older lists to keep after a successful refresh, as a
+single non-negative whole number. The default keeps the 10 most recently
+downloaded lists that nothing refers to. Use \code{Inf} to keep every list.
+A list downloaded more than once counts from its first download.}
 }
 \value{
 Invisibly, a \code{psl_refresh_result} with stable fields \code{outcome},
@@ -84,16 +82,20 @@ leaves the selected snapshot and the active matcher untouched.
 A refused address is a \code{pslr_refresh_url_policy_error}, and a list that
 cannot be saved a \code{pslr_refresh_publication_error}.
 
-Every successful outcome, a skip included, ends with deleting old lists, as
-\code{keep} says. The list of this refresh and the one it replaced always stay,
-the replaced one at least until the next refresh. Nothing is deleted when a
-record in the cache is damaged, also if this refresh repairs it, or was
-written by a newer pslr, when there is a symbolic link anywhere in the cache
-folder, or while another R session is changing the cache. A file that is not a complete, undamaged list saved by pslr stays as
-well. In all these cases the refresh succeeds without a message, and
-\code{\link[=psl_cache_prune]{psl_cache_prune()}} is the way to clean up: it warns when a damaged record of
-a source or of the selected list stops it as well. Another R session that
-uses a deleted list goes on with the rules it holds in memory.
+Every successful outcome, including a skip, can delete old lists. The list
+of this refresh always stays. So does every list selected, active in this
+session or named by a source at the start, just before publication or at
+cleanup. Another R session can keep using rules it already has in memory.
+
+Cleanup skips deletion if the cache is busy, a folder cannot be listed or
+there is a symbolic link below the cache folder. A newer record format or
+a damaged current record also stops deletion, even if this refresh repairs
+the record. A valid newer record can replace a damaged one. Only complete
+lists with a known age and matching checksum can be deleted.
+
+Cleanup problems leave the refresh successful and produce no message.
+\code{\link[=psl_cache_prune]{psl_cache_prune()}} warns when a damaged record of a source or the selected
+list prevents it from deleting lists.
 
 If a newer version of pslr has written the records of this source or of the
 selected list in a format this version cannot read, no request is made,
