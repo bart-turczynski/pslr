@@ -647,3 +647,31 @@ cache key holds the reading (D11). `public_suffix_rule()` got no column for host
 where the readings differ: it would change that output for everyone, and the help
 shows a comparison of two calls instead. Ref: `src/matcher.cpp`, `R/query.R`; PRD
 §6.4. Status: **accepted** (2026-12-29, #50).
+
+---
+
+## D25 — A refresh deletes old lists
+
+**Decision.** Since 1.3.0 a successful `psl_refresh()` keeps the 10 newest lists
+that nothing refers to and deletes older ones. `keep` changes the number, and
+`keep = Inf` deletes none. `psl_cache_prune()` keeps its own default of 1.
+
+**Context.** Until then the cache grew by about 0.36 MB with every new list until
+the user pruned it. CRAN's policy asks packages that use `tools::R_user_dir()` to
+keep it small and to remove outdated material.
+
+**Consequences.** This deletes files nobody named, so a doubt keeps them. The
+clean-up shares `psl_cache_prune()`'s answer to what is referenced, and is
+stricter in four ways: a damaged descriptor, a record that this very refresh
+repaired, or a link stops it; it deletes only whole lists whose bytes match their
+checksum; it spares what a record named before the refresh; and it gives way to
+any session that holds the publish lock. A cache folder that is itself a link is
+the user's choice of a place, not a doubt. A damaged generation that a newer one
+replaced is none either: otherwise one repair would stop the clean-up of a source
+that is never refreshed again. It is silent, because a refresh that worked must
+not look like one that failed, least of all under `options(warn = 2)`. The cost
+is that such a cache grows without a word, until the damage is repaired or the
+user prunes; a prune warns about a damaged stream, but not about a link or a
+damaged descriptor. It cannot see which list
+another session holds in memory. Ref: `R/prune.R`, `R/refresh.R`; PRD §7.4.
+Status: **accepted** (2026-12-31, #47).

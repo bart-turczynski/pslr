@@ -36,6 +36,11 @@ never changes which list is active, and every reference that could still be
 followed survives it.
 }
 \details{
+You rarely need it: a successful \code{\link[=psl_refresh]{psl_refresh()}} deletes old snapshots by
+itself and keeps the 10 newest unreferenced ones. Call \code{psl_cache_prune()} to
+keep fewer, to see what is deleted, or when a refresh leaves old snapshots
+because something in the cache is damaged.
+
 A snapshot is protected, and therefore never removed, when it is any of:
 \itemize{
 \item the selected cache snapshot, the one \code{\link[=psl_use]{psl_use()}} resolves with
@@ -88,5 +93,6 @@ psl_cache_prune(keep = 0) # keep only referenced snapshots
 }
 \seealso{
 \code{\link[=psl_snapshots]{psl_snapshots()}}, which lists what a prune would consider;
-\code{\link[=psl_refresh]{psl_refresh()}}, which publishes the snapshots this reclaims; \code{\link[=psl_use]{psl_use()}}.
+\code{\link[=psl_refresh]{psl_refresh()}}, which publishes the snapshots this reclaims, and deletes
+the oldest by itself; \code{\link[=psl_use]{psl_use()}}.
 }

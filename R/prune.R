@@ -3,9 +3,11 @@
 # `psl_cache_prune()` is the package's one explicit destructive storage
 # operation: it reclaims snapshot bytes that nothing points at any more. It is
 # offline, takes only the publish lock, and is built around a single rule --
-# NOTHING IS DELETED THAT CANNOT BE PROVEN UNREFERENCED.
+# NOTHING IS DELETED THAT CANNOT BE PROVEN UNREFERENCED. A refresh also deletes
+# old lists, by the same rule and a stricter one of its own: see "After a
+# refresh" below.
 #
-# It also removes what pslr 1.1.1 and earlier left in the cache directory, a
+# A prune also removes what pslr 1.1.1 and earlier left in the cache directory, a
 # format this version does not read. Those files are recognized by exact name
 # only, and go only once the cache holds a selection that verifies, so a user
 # is never left with neither cache.
@@ -392,37 +394,180 @@ psl_prune_remove <- function(collectable, leftovers) {
 # Entry point
 # ---------------------------------------------------------------------------
 
+# What the records say about the lists in the cache: which are `published`, which
+# of them a record names, whether a newer pslr wrote anything here, and the
+# `problem` that forbids to delete any list, or NULL.
+psl_prune_survey <- function() {
+  published <- psl_snapshots_published()
+  references <- psl_prune_references()
+  newer <- references$newer ||
+    any(vapply(published, psl_snapshot_is_newer, logical(1L)))
+  list(
+    published = published,
+    referenced = references$checksums,
+    newer = newer,
+    problem = if (newer) psl_newer_format_message() else references$damage
+  )
+}
+
+# The published lists that nothing refers to: no record, nor this session.
+psl_prune_unreferenced <- function(survey) {
+  setdiff(survey$published, c(survey$referenced, psl_prune_active_checksum()))
+}
+
 # The whole decision, under the publish lock: read every reference, protect
 # what they name, and collect the rest. When one stream cannot be read, or a
 # newer pslr wrote anything here, nothing at all goes, leftovers included, and a
 # warning says why. A cache with no snapshot has no selection that verifies, so
 # there is nothing to collect in it either.
 psl_prune_locked <- function(keep) {
-  published <- psl_snapshots_published()
-  references <- psl_prune_references()
-  newer <- references$newer ||
-    any(vapply(published, psl_snapshot_is_newer, logical(1L)))
-  if (!newer) {
+  survey <- psl_prune_survey()
+  if (!survey$newer) {
     psl_part_clean()
   }
-  problem <- if (newer) psl_newer_format_message() else references$damage
+  problem <- survey$problem
   if (!is.null(problem)) {
     warning("No list was deleted from the cache. ", problem, call. = FALSE)
   }
-  if (!is.null(problem) || !length(published)) {
+  if (!is.null(problem) || !length(survey$published)) {
     return(psl_prune_result(list()))
   }
-  protected <- c(references$checksums, psl_prune_active_checksum())
   leftovers <- psl_prune_leftovers()
   if (length(leftovers) && !psl_prune_selection_verifies()) {
     leftovers <- character()
   }
-  leftovers <- leftovers[!psl_prune_in_use(leftovers, published)]
+  leftovers <- leftovers[!psl_prune_in_use(leftovers, survey$published)]
   psl_lock_assert_owned()
   psl_prune_remove(
-    psl_prune_collectable(setdiff(published, protected), keep),
+    psl_prune_collectable(psl_prune_unreferenced(survey), keep),
     leftovers
   )
+}
+
+# ---------------------------------------------------------------------------
+# After a refresh
+# ---------------------------------------------------------------------------
+#
+# A successful refresh deletes old lists too, so that the cache does not grow
+# without end. Nobody asked for that deletion by name, so it leaves alone what
+# a prune would collect whenever there is a doubt:
+#
+#   * a damaged record, before the refresh or after it, means that nothing goes:
+#     neither the references nor the age of a list are certain. The refresh
+#     repairs what it can, so this has to be asked before as well. A damaged
+#     record that a newer, readable one has replaced says nothing about today
+#     and doesn't count, as in a prune;
+#   * so does a link anywhere in the cache folder, whose target pslr did not
+#     choose;
+#   * a list goes only when it is whole, its age is known and its bytes are the
+#     published ones, so half a list, or a file pslr did not write, stays; and
+#   * what a record named when the refresh began stays until the next refresh,
+#     because another session may have resolved it a moment ago.
+#
+# It never waits for another session, and never says anything: the refresh is
+# done by then, and the next one tries again.
+
+# Is there something in the cache folder that pslr never makes: a link, or a
+# record without content? A pipe looks like the latter, and reading one would
+# wait for ever. This looks into every folder, and never follows a link.
+psl_prune_has_foreign <- function() {
+  dirs <- psl_cache_dir()
+  while (length(dirs)) {
+    paths <- list.files(dirs, all.files = TRUE, full.names = TRUE, no.. = TRUE)
+    records <- paths[endsWith(paths, ".rds")]
+    if (any(psl_is_link(paths)) || !all(file.size(records) > 0)) {
+      return(TRUE)
+    }
+    dirs <- paths[dir.exists(paths)]
+  }
+  FALSE
+}
+
+# Is the record of this list damaged, or does it state another size than the
+# list has? Where the list itself is not what was published, the record is not to
+# blame.
+psl_prune_descriptor_damaged <- function(checksum) {
+  descriptor <- psl_classify_snapshot_descriptor(checksum)
+  bytes <- psl_snapshot_bytes_path(checksum)
+  if (!identical(descriptor$status, "ok")) {
+    return(identical(descriptor$status, "damaged"))
+  }
+  isTRUE(file.size(bytes) > 0) &&
+    !psl_snapshot_size_matches(bytes, descriptor$record) &&
+    psl_verify_checksum(bytes, checksum)
+}
+
+# `psl_prune_survey()`, or NULL when anything in the cache is in doubt.
+psl_prune_certain_survey <- function() {
+  if (psl_prune_has_foreign()) {
+    return(NULL)
+  }
+  survey <- psl_prune_survey()
+  damaged <- vapply(survey$published, psl_prune_descriptor_damaged, logical(1L))
+  if (is.null(survey$problem) && !any(damaged)) survey
+}
+
+# What the records name before a refresh changes them, or NULL when nothing may
+# be deleted after it.
+psl_prune_before_refresh <- function(keep) {
+  if (is.infinite(keep)) {
+    return(NULL)
+  }
+  tryCatch(
+    suppressWarnings(psl_prune_certain_survey()$referenced),
+    error = \(e) NULL
+  )
+}
+
+# Are both halves there, do the bytes match, and is it known how old the list
+# is? A descriptor may leave that open.
+psl_prune_is_certain <- function(checksum) {
+  descriptor <- psl_read_snapshot_descriptor(checksum)
+  bytes <- psl_snapshot_bytes_path(checksum)
+  !is.null(descriptor) &&
+    !is.na(descriptor$first_retrieved_at) &&
+    psl_snapshot_size_matches(bytes, descriptor) &&
+    psl_verify_checksum(bytes, checksum)
+}
+
+# The lists to delete after a refresh: all but the `keep` newest ones that
+# nothing refers to, without those in `spared`.
+psl_prune_outdated <- function(keep, spared) {
+  survey <- psl_prune_certain_survey()
+  if (is.null(survey)) {
+    return(character())
+  }
+  unreferenced <- psl_prune_unreferenced(survey)
+  if (length(unreferenced) <= keep) {
+    return(character())
+  }
+  certain <- vapply(unreferenced, psl_prune_is_certain, logical(1L))
+  setdiff(psl_prune_collectable(unreferenced[certain], keep), spared)
+}
+
+# Delete them. `before` is what `psl_prune_before_refresh()` said, and `current`
+# the list of this refresh. Whatever goes wrong here, the refresh succeeded.
+psl_prune_after_refresh <- function(keep, before, current) {
+  if (is.null(before)) {
+    return(invisible(NULL))
+  }
+  tryCatch(
+    suppressWarnings(
+      if (length(psl_snapshots_published()) > keep) {
+        psl_with_publish_lock(
+          {
+            outdated <- psl_prune_outdated(keep, c(before, current))
+            psl_lock_assert_owned()
+            psl_prune_remove(outdated, character())
+          },
+          timeout = 0,
+          on_busy = "null"
+        )
+      }
+    ),
+    error = \(e) NULL
+  )
+  invisible(NULL)
 }
 
 #' Prune unreferenced local Public Suffix List snapshots
@@ -432,6 +577,11 @@ psl_prune_locked <- function(keep) {
 #' files, and the files pslr 1.1.1 or earlier left in the cache folder. It
 #' never changes which list is active, and every reference that could still be
 #' followed survives it.
+#'
+#' You rarely need it: a successful [psl_refresh()] deletes old snapshots by
+#' itself and keeps the 10 newest unreferenced ones. Call `psl_cache_prune()` to
+#' keep fewer, to see what is deleted, or when a refresh leaves old snapshots
+#' because something in the cache is damaged.
 #'
 #' @details
 #' A snapshot is protected, and therefore never removed, when it is any of:
@@ -496,7 +646,8 @@ psl_prune_locked <- function(keep) {
 #'   is changing the cache, or took over while this one was suspended, the error
 #'   is a `pslr_refresh_busy`; try again.
 #' @seealso [psl_snapshots()], which lists what a prune would consider;
-#'   [psl_refresh()], which publishes the snapshots this reclaims; [psl_use()].
+#'   [psl_refresh()], which publishes the snapshots this reclaims, and deletes
+#'   the oldest by itself; [psl_use()].
 #' @examples
 #' # Deleting cached snapshots is never a side effect of running an example:
 #' \dontrun{

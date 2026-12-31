@@ -254,7 +254,7 @@ validated `200` or a usable `304` can establish remote freshness.
 | `R/status.R` | offline status state machine and its print contract |
 | `R/reminder.R` | opt-in preference (config, not cache) and the attach-time message |
 | `R/snapshots.R` | distinct-checksum inventory with per-row `integrity` |
-| `R/prune.R` | reference-safe deletion under the publish lock, and of what pslr 1.1.1 and earlier left |
+| `R/prune.R` | reference-safe deletion under the publish lock: by `psl_cache_prune()`, after each refresh, and of what pslr 1.1.1 and earlier left |
 
 Two invariants drive most of the code. First, **an observed newer list is
 `update_available`; elapsed time alone is only `check_due`** — status never

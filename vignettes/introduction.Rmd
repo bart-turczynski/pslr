@@ -356,19 +356,29 @@ scheduled refresh stages new bytes, and a session uses them after
 
 ### Snapshots, retention, and pruning
 
-Every distinct validated download is preserved by its checksum until you
-explicitly remove it. `psl_snapshots()` lists what this installation can resolve
-— one row per distinct SHA-256, so bytes stored twice collapse into one row:
+Every distinct validated download is stored under its checksum. A successful
+`psl_refresh()` then deletes the oldest ones: it keeps the 10 newest, and in
+addition every list that is selected, active in this session, or named by a
+source. Pass `keep` at every refresh to keep another number, or all of them:
+
+```{r, eval = FALSE}
+psl_refresh(keep = 50)
+psl_refresh(keep = Inf) # delete no list
+```
+
+`psl_snapshots()` lists what this installation can resolve — one row per
+distinct SHA-256, so bytes stored twice collapse into one row:
 
 ```{r}
 snapshots <- psl_snapshots()
 snapshots[c("checksum", "bundled", "size", "integrity")]
 ```
 
-`psl_cache_prune()` is the explicit, offline, destructive counterpart. It
-protects the selected cache snapshot, every snapshot any source record still
-names, the snapshot active in this session, and the `keep` most recently
-retrieved snapshots beyond those:
+`psl_cache_prune()` deletes old lists without a refresh, and keeps fewer by
+default. It is offline, returns what it deleted, and warns when a damaged record
+keeps it from deleting any list. It protects the selected cache snapshot, every
+snapshot any source record still names, the snapshot active in this session, and
+the `keep` most recently retrieved snapshots beyond those:
 
 ```{r, eval = FALSE}
 psl_cache_prune() # referenced snapshots, plus one more
@@ -395,10 +405,11 @@ head(changes)
 That works only once local collection has started. Installing pslr makes no
 request and gives you exactly one snapshot: the bundled one. The first explicit
 `psl_refresh()` is what begins the history — from then on every distinct
-validated download is retained by checksum until you prune it, and each retained
-file is a valid `old` or `new`. Any path from `psl_snapshots()` can be passed
-directly, as can a historical revision you materialized as a file by other means;
-`psl_diff()` resolves no dates and downloads nothing.
+validated download is stored by checksum, the 10 newest are kept unless you say
+otherwise, and each stored file is a valid `old` or `new`. Any path from
+`psl_snapshots()` can be passed directly, as can a historical revision you
+materialized as a file by other means; `psl_diff()` resolves no dates and
+downloads nothing.
 
 Either side also accepts a source-file path, a `psl_engine()`, or a
 `psl_rules()`-shaped table, which is enough to see the semantics without a cache:

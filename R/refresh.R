@@ -85,7 +85,9 @@ psl_verify_checksum <- function(path, expected) {
 #      persistence commit;
 #   5. commit under the publish lock (source lock, then publish lock, always);
 #   6. activate with one non-failing assignment;
-#   7. return one `psl_refresh_result`, invisibly.
+#   7. delete old lists that nothing refers to, which can neither fail nor
+#      delay the refresh (`psl_prune_after_refresh()`);
+#   8. return one `psl_refresh_result`, invisibly.
 #
 # A failure records only a coarse attempt -- no freshness timestamp, checksum,
 # or selection moves -- and re-signals the classed error, so no failure ever
@@ -249,7 +251,15 @@ psl_refresh_result_of <- function(plan, activated, snapshot) {
 
 # One refresh, from the transition decision through commit and activation. The
 # caller holds the source lock around this for its whole duration.
-psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
+psl_refresh_commit <- function(
+  request_url,
+  state,
+  ...,
+  now,
+  force,
+  activate,
+  keep
+) {
   psl_check_empty_dots(...)
   destfile <- psl_refresh_destfile()
   on.exit(psl_unlink(destfile), add = TRUE)
@@ -261,6 +271,7 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
     force = force
   )
   engine <- if (activate) psl_refresh_engine_classed(plan) else NULL
+  before <- psl_prune_before_refresh(keep)
   psl_commit_plan_classed(request_url, plan)
   published <- psl_read_snapshot_descriptor(plan$checksum)
   if (!is.null(engine)) {
@@ -271,11 +282,20 @@ psl_refresh_commit <- function(request_url, state, ..., now, force, activate) {
     }
     psl_activate_engine(engine)
   }
+  # After the activation, which decides what this session uses.
+  psl_prune_after_refresh(keep, before, plan$checksum)
   psl_refresh_result_of(plan, activate, published)
 }
 
 # Everything that happens while the source lock is held.
-psl_refresh_locked <- function(request_url, ..., now, force, activate) {
+psl_refresh_locked <- function(
+  request_url,
+  ...,
+  now,
+  force,
+  activate,
+  keep
+) {
   psl_check_empty_dots(...)
   psl_refuse_newer_cache(request_url)
   state <- psl_current_source_state(request_url)
@@ -292,7 +312,8 @@ psl_refresh_locked <- function(request_url, ..., now, force, activate) {
       state,
       now = now,
       force = force,
-      activate = activate
+      activate = activate,
+      keep = keep
     ),
     pslr_refresh_error = function(cnd) {
       if (!damaged) {
@@ -332,18 +353,18 @@ psl_check_refresh_dots <- function(...) {
 #' Refresh the cached Public Suffix List from upstream
 #'
 #' Revalidates the Public Suffix List against its source and publishes any
-#' changed bytes into the user cache. This is the only function in the package
-#' that accesses the network, and only when you call it explicitly. It needs
-#' the \pkg{curl} package, which pslr does not install:
-#' `install.packages("curl")`.
+#' changed bytes into the user cache. It then deletes old lists from that
+#' cache; see `keep`. This is the only function in the package that accesses the
+#' network, and only when you call it explicitly. It needs the \pkg{curl}
+#' package, which pslr does not install: `install.packages("curl")`.
 #'
 #' @param url Absolute `https` URL of the list source. Defaults to the official
 #'   list. URLs with another scheme, embedded credentials, a query string, or a
 #'   fragment are rejected, and a redirect that leaves `https` or the original
 #'   origin is refused.
 #' @param ... These dots are for future extensions and must be empty. They also
-#'   make `activate` and `force` named-only. The two flags are easy to confuse
-#'   -- both logical, both about doing more than a bare check -- so
+#'   make `activate`, `force` and `keep` named-only. The two flags are easy to
+#'   confuse -- both logical, both about doing more than a bare check -- so
 #'   `psl_refresh(url, TRUE)` is unreadable whichever order it means. Naming
 #'   them makes every call self-documenting, and the old positional form is now
 #'   a clear error instead of a silent change of meaning.
@@ -355,6 +376,12 @@ psl_check_refresh_dots <- function(...) {
 #'   elapsed makes no request at all, respecting upstream download guidance.
 #'   `TRUE` bypasses that local window only; the request it then makes still
 #'   carries a validator when one is available.
+#' @param keep How many older lists stay in the cache after a successful
+#'   refresh, as a single non-negative whole number. Lists that are in use in
+#'   this session, selected or named by a source always stay and don't count.
+#'   The default keeps the 10 that were downloaded most recently and deletes the
+#'   rest; `Inf` keeps every list. A list that was downloaded more than once
+#'   counts from its first download.
 #'
 #' @details
 #' A refresh has exactly four successful outcomes:
@@ -384,6 +411,17 @@ psl_check_refresh_dots <- function(...) {
 #' A refused address is a `pslr_refresh_url_policy_error`, and a list that
 #' cannot be saved a `pslr_refresh_publication_error`.
 #'
+#' Every successful outcome, a skip included, ends with deleting old lists, as
+#' `keep` says. The list of this refresh and the one it replaced always stay,
+#' the replaced one at least until the next refresh. Nothing is deleted when a
+#' record in the cache is damaged, also if this refresh repairs it, or was
+#' written by a newer pslr, when there is a symbolic link anywhere in the cache
+#' folder, or while another R session is changing the cache. A file that is not a complete, undamaged list saved by pslr stays as
+#' well. In all these cases the refresh succeeds without a message, and
+#' [psl_cache_prune()] is the way to clean up: it warns when a damaged record of
+#' a source or of the selected list stops it as well. Another R session that
+#' uses a deleted list goes on with the rules it holds in memory.
+#'
 #' If a newer version of pslr has written the records of this source or of the
 #' selected list in a format this version cannot read, no request is made,
 #' nothing in the cache changes, and the error (class
@@ -394,22 +432,25 @@ psl_check_refresh_dots <- function(...) {
 #'   `previous_checksum`, `checksum`, `activated`, `validator`,
 #'   `bytes_downloaded`, and `snapshot`. Operational failures signal a classed
 #'   error rooted at `pslr_refresh_error` instead.
-#' @seealso [psl_use()], [psl_version()]
+#' @seealso [psl_use()], [psl_version()], [psl_cache_prune()]
 #' @examples
 #' if (interactive()) {
 #'   psl_refresh()
 #'   psl_refresh(force = TRUE, activate = TRUE)
+#'   psl_refresh(keep = Inf) # delete no older list
 #' }
 #' @export
 psl_refresh <- function(
   url = "https://publicsuffix.org/list/public_suffix_list.dat",
   ...,
   activate = FALSE,
-  force = FALSE
+  force = FALSE,
+  keep = 10L
 ) {
   psl_check_refresh_dots(...)
   psl_check_flag(activate, "activate")
   psl_check_flag(force, "force")
+  psl_validate_keep(keep)
   request_url <- psl_normalize_source_url(url)
   # Checked again under the source lock. Here it comes before the lock, which
   # is a folder in the cache, so that not even that changes.
@@ -422,7 +463,8 @@ psl_refresh <- function(
       request_url,
       now = now,
       force = force,
-      activate = activate
+      activate = activate,
+      keep = keep
     )
   ))
   invisible(result)

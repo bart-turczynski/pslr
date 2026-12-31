@@ -8,8 +8,8 @@
 #      date-to-snapshot resolver and no historical downloader: the upstream
 #      endpoint publishes only the current list, and the list itself asks
 #      callers not to rely on VCS URLs. Local collection starts at the first
-#      explicit `psl_refresh()` and every distinct validated download is
-#      retained until `psl_cache_prune()`.
+#      explicit `psl_refresh()`, and the newest distinct downloads are retained:
+#      as many as its `keep` says, and those still in use.
 #   2. NOTHING IS ACTIVATED. Both sides resolve independently and neither
 #      touches the session-global engine `psl_use()` controls, so diffing the
 #      cache cannot change what the next query answers.
@@ -333,11 +333,14 @@ psl_diff_frame <- function(old, new) {
 #' asks callers not to depend on version-control URLs, so `psl_diff()` resolves
 #' no dates and downloads no history. Installing the package performs no
 #' request and provides only the bundled snapshot; local collection begins at
-#' the first explicit [psl_refresh()], after which each distinct validated
-#' download is retained as an immutable file until [psl_cache_prune()] collects
-#' it. [psl_snapshots()] lists what is resolvable, with a `path` for each set of
-#' stored bytes; any of those paths, or any historical revision the caller
-#' materializes as a file by other means, can be passed here directly.
+#' the first explicit [psl_refresh()], which retains each distinct validated
+#' download as an immutable file. Each refresh deletes the oldest ones: by
+#' default it keeps the 10 newest besides those in use, and
+#' `psl_refresh(keep = Inf)` keeps them all. To compare with an older list later,
+#' pass `keep` at every refresh, or copy the file. [psl_snapshots()] lists what
+#' is resolvable, with a `path` for each set of stored bytes; any of those
+#' paths, or any historical revision the caller materializes as a file by other
+#' means, can be passed here directly.
 #'
 #' @section Change semantics:
 #' A rule's *logical identity* is its canonical labels with the leading `*.` or

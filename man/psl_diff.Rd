@@ -54,11 +54,14 @@ The upstream endpoint publishes only the current list, and the list itself
 asks callers not to depend on version-control URLs, so \code{psl_diff()} resolves
 no dates and downloads no history. Installing the package performs no
 request and provides only the bundled snapshot; local collection begins at
-the first explicit \code{\link[=psl_refresh]{psl_refresh()}}, after which each distinct validated
-download is retained as an immutable file until \code{\link[=psl_cache_prune]{psl_cache_prune()}} collects
-it. \code{\link[=psl_snapshots]{psl_snapshots()}} lists what is resolvable, with a \code{path} for each set of
-stored bytes; any of those paths, or any historical revision the caller
-materializes as a file by other means, can be passed here directly.
+the first explicit \code{\link[=psl_refresh]{psl_refresh()}}, which retains each distinct validated
+download as an immutable file. Each refresh deletes the oldest ones: by
+default it keeps the 10 newest besides those in use, and
+\code{psl_refresh(keep = Inf)} keeps them all. To compare with an older list later,
+pass \code{keep} at every refresh, or copy the file. \code{\link[=psl_snapshots]{psl_snapshots()}} lists what
+is resolvable, with a \code{path} for each set of stored bytes; any of those
+paths, or any historical revision the caller materializes as a file by other
+means, can be passed here directly.
 }
 
 \section{Change semantics}{

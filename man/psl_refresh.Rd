@@ -8,7 +8,8 @@ psl_refresh(
   url = "https://publicsuffix.org/list/public_suffix_list.dat",
   ...,
   activate = FALSE,
-  force = FALSE
+  force = FALSE,
+  keep = 10L
 )
 }
 \arguments{
@@ -18,8 +19,8 @@ fragment are rejected, and a redirect that leaves \code{https} or the original
 origin is refused.}
 
 \item{...}{These dots are for future extensions and must be empty. They also
-make \code{activate} and \code{force} named-only. The two flags are easy to confuse
--- both logical, both about doing more than a bare check -- so
+make \code{activate}, \code{force} and \code{keep} named-only. The two flags are easy to
+confuse -- both logical, both about doing more than a bare check -- so
 \code{psl_refresh(url, TRUE)} is unreadable whichever order it means. Naming
 them makes every call self-documenting, and the old positional form is now
 a clear error instead of a silent change of meaning.}
@@ -33,6 +34,13 @@ the active list for the session, exactly as \code{\link[=psl_use]{psl_use()}} wo
 elapsed makes no request at all, respecting upstream download guidance.
 \code{TRUE} bypasses that local window only; the request it then makes still
 carries a validator when one is available.}
+
+\item{keep}{How many older lists stay in the cache after a successful
+refresh, as a single non-negative whole number. Lists that are in use in
+this session, selected or named by a source always stay and don't count.
+The default keeps the 10 that were downloaded most recently and deletes the
+rest; \code{Inf} keeps every list. A list that was downloaded more than once
+counts from its first download.}
 }
 \value{
 Invisibly, a \code{psl_refresh_result} with stable fields \code{outcome},
@@ -43,10 +51,10 @@ error rooted at \code{pslr_refresh_error} instead.
 }
 \description{
 Revalidates the Public Suffix List against its source and publishes any
-changed bytes into the user cache. This is the only function in the package
-that accesses the network, and only when you call it explicitly. It needs
-the \pkg{curl} package, which pslr does not install:
-\code{install.packages("curl")}.
+changed bytes into the user cache. It then deletes old lists from that
+cache; see \code{keep}. This is the only function in the package that accesses the
+network, and only when you call it explicitly. It needs the \pkg{curl}
+package, which pslr does not install: \code{install.packages("curl")}.
 }
 \details{
 A refresh has exactly four successful outcomes:
@@ -76,6 +84,17 @@ leaves the selected snapshot and the active matcher untouched.
 A refused address is a \code{pslr_refresh_url_policy_error}, and a list that
 cannot be saved a \code{pslr_refresh_publication_error}.
 
+Every successful outcome, a skip included, ends with deleting old lists, as
+\code{keep} says. The list of this refresh and the one it replaced always stay,
+the replaced one at least until the next refresh. Nothing is deleted when a
+record in the cache is damaged, also if this refresh repairs it, or was
+written by a newer pslr, when there is a symbolic link anywhere in the cache
+folder, or while another R session is changing the cache. A file that is not a complete, undamaged list saved by pslr stays as
+well. In all these cases the refresh succeeds without a message, and
+\code{\link[=psl_cache_prune]{psl_cache_prune()}} is the way to clean up: it warns when a damaged record of
+a source or of the selected list stops it as well. Another R session that
+uses a deleted list goes on with the rules it holds in memory.
+
 If a newer version of pslr has written the records of this source or of the
 selected list in a format this version cannot read, no request is made,
 nothing in the cache changes, and the error (class
@@ -85,8 +104,9 @@ nothing in the cache changes, and the error (class
 if (interactive()) {
   psl_refresh()
   psl_refresh(force = TRUE, activate = TRUE)
+  psl_refresh(keep = Inf) # delete no older list
 }
 }
 \seealso{
-\code{\link[=psl_use]{psl_use()}}, \code{\link[=psl_version]{psl_version()}}
+\code{\link[=psl_use]{psl_use()}}, \code{\link[=psl_version]{psl_version()}}, \code{\link[=psl_cache_prune]{psl_cache_prune()}}
 }

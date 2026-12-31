@@ -194,6 +194,31 @@ local_pslr_clean <- function(env = parent.frame()) {
   dir
 }
 
+# Run `lines` in a second R process, with this pslr and this cache.
+run_other_session <- function(lines) {
+  path <- getNamespaceInfo("pslr", "path")
+  load <- if (dir.exists(file.path(path, "Meta"))) {
+    sprintf("library(pslr, lib.loc = %s)", deparse(dirname(path)))
+  } else {
+    sprintf("pkgload::load_all(%s, quiet = TRUE)", deparse(path))
+  }
+  script <- withr::local_tempfile(fileext = ".R")
+  cache <- sprintf("options(pslr.cache_dir = %s)", deparse(psl_cache_dir()))
+  libs <- deparse1(.libPaths())
+  writeLines(c(sprintf(".libPaths(%s)", libs), cache, load, lines), script)
+  out <- system2(
+    file.path(R.home("bin"), "Rscript"),
+    c("--vanilla", shQuote(script)),
+    stdout = TRUE,
+    stderr = TRUE,
+    timeout = 120
+  )
+  if (!is.null(attr(out, "status"))) {
+    stop(paste(out, collapse = "\n"))
+  }
+  out
+}
+
 reset_active_for_test <- function() {
   # Nulling the state discards the engine and its cache; the next query lazily
   # rebuilds a fresh engine carrying a fresh empty cache.
